@@ -92,7 +92,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.1.0";
+const PRO_VERSION: &str = "1.0.1";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -781,7 +781,7 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
             }
         }
     }
-    // v1.1.0: device groups + authorization policy. A device belongs
+    // v1.0.1: device groups + authorization policy. A device belongs
     // to at most one device group (devices.group_id, NULL = ungrouped);
     // grants give a user or a user group connection-type permissions
     // (perms bitmask: 1 control/RDP, 2 file, 4 port-forward,
@@ -4098,7 +4098,7 @@ async fn admin_device_owner(
 }
 
 
-// ---------------- device groups & authorization (v1.1.0) ----------------
+// ---------------- device groups & authorization (v1.0.1) ----------------
 // Admin-managed device groups, user groups and grants. Connection
 // enforcement is in rendezvous_server; these handlers only maintain
 // the data. perms is a bitmask: 1 control (incl. RDP), 2 file
@@ -12040,7 +12040,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 1, 0, 1));
+        assert_eq!(current_pro_version(), (1, 0, 1, 1));
     }
 
     #[test]

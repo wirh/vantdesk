@@ -3200,7 +3200,7 @@ function devAutoTick(){
 if(!DEV_TIMER)DEV_TIMER=setInterval(devAutoTick,30000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('s-devices').classList.contains('active'))loadDevices();});
 
-// ---- device groups & authorization (v1.1.0) ----
+// ---- device groups & authorization (v1.0.1) ----
 let GRP=null,GRP_EDIT=null;
 function permLabels(perms){
   const defs=[[1,'grp.perm_control'],[2,'grp.perm_file'],[4,'grp.perm_port'],[8,'grp.perm_terminal'],[16,'grp.perm_camera']];
