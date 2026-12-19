@@ -92,7 +92,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.0";
+const PRO_VERSION: &str = "1.1.0";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -773,6 +773,26 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "alter table users add column totp_secret_enc text not null default ''",
         "alter table users add column totp_pending_enc text not null default ''",
         "alter table users add column totp_last_step integer not null default 0",
+    ] {
+        if let Err(e) = sqlx::query(s).execute(&pool).await {
+            let msg = e.to_string();
+            if !msg.contains("duplicate column name") {
+                return Err(msg);
+            }
+        }
+    }
+    // v1.1.0: device groups + authorization policy. A device belongs
+    // to at most one device group (devices.group_id, NULL = ungrouped);
+    // grants give a user or a user group connection-type permissions
+    // (perms bitmask: 1 control/RDP, 2 file, 4 port-forward,
+    // 8 terminal, 16 camera) on a device group. Enforcement lives in
+    // rendezvous_server (punch-hole + relay paths).
+    for s in [
+        "create table if not exists device_groups(id integer primary key autoincrement, name text unique not null, note text not null default '', created_at integer not null)",
+        "create table if not exists user_groups(id integer primary key autoincrement, name text unique not null, note text not null default '', created_at integer not null)",
+        "create table if not exists user_group_members(group_id integer not null, username text not null, primary key(group_id, username))",
+        "create table if not exists group_grants(id integer primary key autoincrement, subject_type text not null, subject text not null, device_group_id integer not null, perms integer not null default 0, created_at integer not null, unique(subject_type, subject, device_group_id))",
+        "alter table devices add column group_id integer",
     ] {
         if let Err(e) = sqlx::query(s).execute(&pool).await {
             let msg = e.to_string();
@@ -3903,13 +3923,13 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
     };
     let rows = if u.is_admin {
         sqlx::query(
-            "select device_id, uuid, username, owner_source, hostname, os, version, last_seen, last_relay, last_relay_at from devices order by last_seen desc",
+            "select d.device_id, d.uuid, d.username, d.owner_source, d.hostname, d.os, d.version, d.last_seen, d.last_relay, d.last_relay_at, d.group_id, g.name as group_name from devices d left join device_groups g on g.id=d.group_id order by d.last_seen desc",
         )
         .fetch_all(&st.pool)
         .await
     } else {
         sqlx::query(
-            "select device_id, uuid, username, owner_source, hostname, os, version, last_seen, last_relay, last_relay_at from devices where username=? order by last_seen desc",
+            "select d.device_id, d.uuid, d.username, d.owner_source, d.hostname, d.os, d.version, d.last_seen, d.last_relay, d.last_relay_at, d.group_id, g.name as group_name from devices d left join device_groups g on g.id=d.group_id where d.username=? order by d.last_seen desc",
         )
         .bind(&u.username)
         .fetch_all(&st.pool)
@@ -3933,6 +3953,8 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
                 "last_seen": r.try_get::<i64, _>("last_seen").unwrap_or(0),
                 "last_relay": r.try_get::<String, _>("last_relay").unwrap_or_default(),
                 "last_relay_at": r.try_get::<i64, _>("last_relay_at").unwrap_or(0),
+                "group_id": r.try_get::<Option<i64>, _>("group_id").ok().flatten(),
+                "group_name": r.try_get::<Option<String>, _>("group_name").ok().flatten(),
             })
         })
         .collect();
@@ -3951,9 +3973,28 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
     } else {
         Vec::new()
     };
+    let device_groups: Vec<Value> = if u.is_admin {
+        match sqlx::query("select id, name from device_groups order by name")
+            .fetch_all(&st.pool)
+            .await
+        {
+            Ok(rs) => rs
+                .iter()
+                .map(|r| {
+                    json!({
+                        "id": r.try_get::<i64, _>("id").unwrap_or(0),
+                        "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                    })
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
     jresp(
         StatusCode::OK,
-        json!({ "ok": true, "now": t, "devices": devices, "relays": relays }),
+        json!({ "ok": true, "now": t, "devices": devices, "relays": relays, "device_groups": device_groups }),
     )
 }
 
@@ -4053,6 +4094,585 @@ async fn admin_device_owner(
         }
         Ok(_) => err_resp(StatusCode::NOT_FOUND, "设备不存在"),
         Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+
+// ---------------- device groups & authorization (v1.1.0) ----------------
+// Admin-managed device groups, user groups and grants. Connection
+// enforcement is in rendezvous_server; these handlers only maintain
+// the data. perms is a bitmask: 1 control (incl. RDP), 2 file
+// transfer, 4 port forward, 8 terminal, 16 camera.
+
+async fn require_admin(
+    st: &ApiState,
+    headers: &HeaderMap,
+) -> Result<AuthUser, Response> {
+    match resolve_user(st, headers).await {
+        None => Err(unauthorized()),
+        Some(u) if !u.is_admin => Err(forbidden()),
+        Some(u) => Ok(u),
+    }
+}
+
+fn valid_group_name(name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty() && n.chars().count() <= 64
+}
+
+async fn groups_overview(
+    Extension(st): Extension<Arc<ApiState>>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(r) = require_admin(&st, &headers).await {
+        return r;
+    }
+    let dg = sqlx::query(
+        "select g.id, g.name, g.note, (select count(*) from devices d where d.group_id=g.id) as device_count, (select count(*) from group_grants gr where gr.device_group_id=g.id) as grant_count from device_groups g order by g.name",
+    )
+    .fetch_all(&st.pool)
+    .await;
+    let ug = sqlx::query("select id, name, note from user_groups order by name")
+        .fetch_all(&st.pool)
+        .await;
+    let members = sqlx::query("select group_id, username from user_group_members order by username")
+        .fetch_all(&st.pool)
+        .await;
+    let grants = sqlx::query(
+        "select id, subject_type, subject, device_group_id, perms from group_grants order by id",
+    )
+    .fetch_all(&st.pool)
+    .await;
+    let users = sqlx::query("select username from users where disabled=0 order by username")
+        .fetch_all(&st.pool)
+        .await;
+    let (dg, ug, members, grants, users) = match (dg, ug, members, grants, users) {
+        (Ok(a), Ok(b), Ok(c), Ok(d), Ok(e)) => (a, b, c, d, e),
+        _ => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "查询失败"),
+    };
+    let device_groups: Vec<Value> = dg
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.try_get::<i64, _>("id").unwrap_or(0),
+                "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                "note": r.try_get::<String, _>("note").unwrap_or_default(),
+                "device_count": r.try_get::<i64, _>("device_count").unwrap_or(0),
+                "grant_count": r.try_get::<i64, _>("grant_count").unwrap_or(0),
+            })
+        })
+        .collect();
+    let user_groups: Vec<Value> = ug
+        .iter()
+        .map(|r| {
+            let id = r.try_get::<i64, _>("id").unwrap_or(0);
+            let ms: Vec<String> = members
+                .iter()
+                .filter(|m| m.try_get::<i64, _>("group_id").unwrap_or(0) == id)
+                .map(|m| m.try_get::<String, _>("username").unwrap_or_default())
+                .collect();
+            json!({
+                "id": id,
+                "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                "note": r.try_get::<String, _>("note").unwrap_or_default(),
+                "members": ms,
+            })
+        })
+        .collect();
+    let grants: Vec<Value> = grants
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.try_get::<i64, _>("id").unwrap_or(0),
+                "subject_type": r.try_get::<String, _>("subject_type").unwrap_or_default(),
+                "subject": r.try_get::<String, _>("subject").unwrap_or_default(),
+                "device_group_id": r.try_get::<i64, _>("device_group_id").unwrap_or(0),
+                "perms": r.try_get::<i64, _>("perms").unwrap_or(0),
+            })
+        })
+        .collect();
+    let users: Vec<String> = users
+        .iter()
+        .map(|r| r.try_get::<String, _>("username").unwrap_or_default())
+        .collect();
+    let strict = get_setting(&st.pool, "policy_strict").await == "1";
+    jresp(
+        StatusCode::OK,
+        json!({ "ok": true, "device_groups": device_groups, "user_groups": user_groups,
+                "grants": grants, "users": users, "strict": strict }),
+    )
+}
+
+async fn group_create(
+    st: &ApiState,
+    u: &AuthUser,
+    ip: &str,
+    table: &str,
+    action: &str,
+    body: &str,
+) -> Response {
+    let v = parse_body(body);
+    let name = sfield(&v, "name").trim().to_string();
+    let note = sfield(&v, "note").trim().to_string();
+    if !valid_group_name(&name) {
+        return err_resp(StatusCode::BAD_REQUEST, "名称不能为空且不超过 64 字");
+    }
+    let sql = format!("insert into {table}(name, note, created_at) values(?, ?, ?)");
+    match sqlx::query(&sql)
+        .bind(&name)
+        .bind(&note)
+        .bind(now())
+        .execute(&st.pool)
+        .await
+    {
+        Ok(r) => {
+            log_op(st, &u.username, ip, action, &name).await;
+            jresp(StatusCode::OK, json!({ "ok": true, "id": r.last_insert_rowid() }))
+        }
+        Err(e) if e.to_string().contains("UNIQUE") => {
+            err_resp(StatusCode::CONFLICT, "同名分组已存在")
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn group_update(
+    st: &ApiState,
+    u: &AuthUser,
+    ip: &str,
+    table: &str,
+    action: &str,
+    id: i64,
+    body: &str,
+) -> Response {
+    let v = parse_body(body);
+    let name = sfield(&v, "name").trim().to_string();
+    let note = sfield(&v, "note").trim().to_string();
+    if !valid_group_name(&name) {
+        return err_resp(StatusCode::BAD_REQUEST, "名称不能为空且不超过 64 字");
+    }
+    let sql = format!("update {table} set name=?, note=? where id=?");
+    match sqlx::query(&sql)
+        .bind(&name)
+        .bind(&note)
+        .bind(id)
+        .execute(&st.pool)
+        .await
+    {
+        Ok(r) if r.rows_affected() > 0 => {
+            log_op(st, &u.username, ip, action, &name).await;
+            jresp(StatusCode::OK, json!({ "ok": true }))
+        }
+        Ok(_) => err_resp(StatusCode::NOT_FOUND, "分组不存在"),
+        Err(e) if e.to_string().contains("UNIQUE") => {
+            err_resp(StatusCode::CONFLICT, "同名分组已存在")
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn device_group_create(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    group_create(&st, &u, &addr.ip().to_string(), "device_groups", "device_group_create", &body).await
+}
+
+async fn device_group_update(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    body: String,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    group_update(&st, &u, &addr.ip().to_string(), "device_groups", "device_group_update", id, &body).await
+}
+
+/// Deleting a device group ungroups its devices and drops its grants.
+async fn device_group_delete(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let name: Option<String> = sqlx::query("select name from device_groups where id=?")
+        .bind(id)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.try_get::<String, _>("name").ok());
+    let name = match name {
+        Some(n) => n,
+        None => return err_resp(StatusCode::NOT_FOUND, "分组不存在"),
+    };
+    let _ = sqlx::query("update devices set group_id=null where group_id=?")
+        .bind(id)
+        .execute(&st.pool)
+        .await;
+    let _ = sqlx::query("delete from group_grants where device_group_id=?")
+        .bind(id)
+        .execute(&st.pool)
+        .await;
+    match sqlx::query("delete from device_groups where id=?")
+        .bind(id)
+        .execute(&st.pool)
+        .await
+    {
+        Ok(_) => {
+            log_op(&st, &u.username, &addr.ip().to_string(), "device_group_delete", &name).await;
+            jresp(StatusCode::OK, json!({ "ok": true }))
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn user_group_create(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    group_create(&st, &u, &addr.ip().to_string(), "user_groups", "user_group_create", &body).await
+}
+
+async fn user_group_update(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    body: String,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    // Grants reference a user group by name; keep them in sync on rename.
+    let old: Option<String> = sqlx::query("select name from user_groups where id=?")
+        .bind(id)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.try_get::<String, _>("name").ok());
+    let resp = group_update(&st, &u, &addr.ip().to_string(), "user_groups", "user_group_update", id, &body).await;
+    if let Some(old) = old {
+        let new_name = sfield(&parse_body(&body), "name").trim().to_string();
+        if resp.status() == StatusCode::OK && new_name != old {
+            let _ = sqlx::query(
+                "update group_grants set subject=? where subject_type='user_group' and subject=?",
+            )
+            .bind(&new_name)
+            .bind(&old)
+            .execute(&st.pool)
+            .await;
+        }
+    }
+    resp
+}
+
+/// Deleting a user group drops its members and its grants.
+async fn user_group_delete(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let name: Option<String> = sqlx::query("select name from user_groups where id=?")
+        .bind(id)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.try_get::<String, _>("name").ok());
+    let name = match name {
+        Some(n) => n,
+        None => return err_resp(StatusCode::NOT_FOUND, "分组不存在"),
+    };
+    let _ = sqlx::query("delete from user_group_members where group_id=?")
+        .bind(id)
+        .execute(&st.pool)
+        .await;
+    let _ = sqlx::query("delete from group_grants where subject_type='user_group' and subject=?")
+        .bind(&name)
+        .execute(&st.pool)
+        .await;
+    match sqlx::query("delete from user_groups where id=?")
+        .bind(id)
+        .execute(&st.pool)
+        .await
+    {
+        Ok(_) => {
+            log_op(&st, &u.username, &addr.ip().to_string(), "user_group_delete", &name).await;
+            jresp(StatusCode::OK, json!({ "ok": true }))
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn user_group_member(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    body: String,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let v = parse_body(&body);
+    let username = sfield(&v, "username").trim().to_string();
+    let action = sfield(&v, "action");
+    if username.is_empty() || (action != "add" && action != "remove") {
+        return err_resp(StatusCode::BAD_REQUEST, "参数错误");
+    }
+    let exists = sqlx::query("select id from user_groups where id=?")
+        .bind(id)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    if !exists {
+        return err_resp(StatusCode::NOT_FOUND, "分组不存在");
+    }
+    let r = if action == "add" {
+        if let Err((status, msg)) = check_bind_target(&st.pool, &username).await {
+            return err_resp(status, &msg);
+        }
+        sqlx::query("insert or ignore into user_group_members(group_id, username) values(?, ?)")
+            .bind(id)
+            .bind(&username)
+            .execute(&st.pool)
+            .await
+    } else {
+        sqlx::query("delete from user_group_members where group_id=? and username=?")
+            .bind(id)
+            .bind(&username)
+            .execute(&st.pool)
+            .await
+    };
+    match r {
+        Ok(_) => {
+            log_op(
+                &st,
+                &u.username,
+                &addr.ip().to_string(),
+                if action == "add" { "user_group_member_add" } else { "user_group_member_remove" },
+                &format!("{id} {username}"),
+            )
+            .await;
+            jresp(StatusCode::OK, json!({ "ok": true }))
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn grant_upsert(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let v = parse_body(&body);
+    let subject_type = sfield(&v, "subject_type");
+    let subject = sfield(&v, "subject").trim().to_string();
+    let device_group_id = v.get("device_group_id").and_then(|x| x.as_i64()).unwrap_or(0);
+    let perms = v.get("perms").and_then(|x| x.as_i64()).unwrap_or(0);
+    if (subject_type != "user" && subject_type != "user_group")
+        || subject.is_empty()
+        || device_group_id <= 0
+        || !(1..=31).contains(&perms)
+    {
+        return err_resp(StatusCode::BAD_REQUEST, "参数错误");
+    }
+    let dg_ok = sqlx::query("select id from device_groups where id=?")
+        .bind(device_group_id)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    if !dg_ok {
+        return err_resp(StatusCode::NOT_FOUND, "设备组不存在");
+    }
+    if subject_type == "user" {
+        if let Err((status, msg)) = check_bind_target(&st.pool, &subject).await {
+            return err_resp(status, &msg);
+        }
+    } else {
+        let ug_ok = sqlx::query("select id from user_groups where name=?")
+            .bind(&subject)
+            .fetch_optional(&st.pool)
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+        if !ug_ok {
+            return err_resp(StatusCode::NOT_FOUND, "用户组不存在");
+        }
+    }
+    let r = sqlx::query(
+        "insert into group_grants(subject_type, subject, device_group_id, perms, created_at) values(?, ?, ?, ?, ?) on conflict(subject_type, subject, device_group_id) do update set perms=excluded.perms",
+    )
+    .bind(&subject_type)
+    .bind(&subject)
+    .bind(device_group_id)
+    .bind(perms)
+    .bind(now())
+    .execute(&st.pool)
+    .await;
+    match r {
+        Ok(_) => {
+            log_op(
+                &st,
+                &u.username,
+                &addr.ip().to_string(),
+                "grant_save",
+                &format!("{subject_type}:{subject} -> group {device_group_id} perms {perms}"),
+            )
+            .await;
+            jresp(StatusCode::OK, json!({ "ok": true }))
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn grant_delete(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    match sqlx::query("delete from group_grants where id=?")
+        .bind(id)
+        .execute(&st.pool)
+        .await
+    {
+        Ok(r) if r.rows_affected() > 0 => {
+            log_op(&st, &u.username, &addr.ip().to_string(), "grant_delete", &id.to_string()).await;
+            jresp(StatusCode::OK, json!({ "ok": true }))
+        }
+        Ok(_) => err_resp(StatusCode::NOT_FOUND, "授权不存在"),
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+/// Batch-move devices into a group (group_id null/0 = ungroup).
+async fn admin_devices_group(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let v = parse_body(&body);
+    let group_id = v.get("group_id").and_then(|x| x.as_i64()).filter(|g| *g > 0);
+    if let Some(g) = group_id {
+        let ok = sqlx::query("select id from device_groups where id=?")
+            .bind(g)
+            .fetch_optional(&st.pool)
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+        if !ok {
+            return err_resp(StatusCode::NOT_FOUND, "设备组不存在");
+        }
+    }
+    let devices = match v.get("devices").and_then(|x| x.as_array()) {
+        Some(d) if !d.is_empty() && d.len() <= 1000 => d.clone(),
+        _ => return err_resp(StatusCode::BAD_REQUEST, "参数错误"),
+    };
+    let mut moved = 0u64;
+    for d in &devices {
+        let device_id = sfield(d, "device_id");
+        let uuid = sfield(d, "uuid");
+        if device_id.is_empty() || uuid.is_empty() {
+            continue;
+        }
+        let r = sqlx::query("update devices set group_id=? where device_id=? and uuid=?")
+            .bind(group_id)
+            .bind(&device_id)
+            .bind(&uuid)
+            .execute(&st.pool)
+            .await;
+        if let Ok(res) = r {
+            moved += res.rows_affected();
+        }
+    }
+    log_op(
+        &st,
+        &u.username,
+        &addr.ip().to_string(),
+        "devices_group_move",
+        &format!("{moved} devices -> group {:?}", group_id),
+    )
+    .await;
+    jresp(StatusCode::OK, json!({ "ok": true, "moved": moved }))
+}
+
+async fn policy_update(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match require_admin(&st, &headers).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let strict = parse_body(&body)
+        .get("strict")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
+    match set_setting(&st.pool, "policy_strict", if strict { "1" } else { "0" }).await {
+        Ok(()) => {
+            log_op(
+                &st,
+                &u.username,
+                &addr.ip().to_string(),
+                "policy_mode",
+                if strict { "strict" } else { "open" },
+            )
+            .await;
+            jresp(StatusCode::OK, json!({ "ok": true, "strict": strict }))
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
 
@@ -10448,6 +11068,16 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
             .route("/api/admin/users/:name/:action", post(admin_user_action))
             .route("/api/devices", get(devices_list))
             .route("/api/admin/devices/owner", post(admin_device_owner))
+            .route("/api/admin/groups", get(groups_overview))
+            .route("/api/admin/device-groups", post(device_group_create))
+            .route("/api/admin/device-groups/:id", post(device_group_update).delete(device_group_delete))
+            .route("/api/admin/user-groups", post(user_group_create))
+            .route("/api/admin/user-groups/:id", post(user_group_update).delete(user_group_delete))
+            .route("/api/admin/user-groups/:id/members", post(user_group_member))
+            .route("/api/admin/grants", post(grant_upsert))
+            .route("/api/admin/grants/:id", delete(grant_delete))
+            .route("/api/admin/devices/group", post(admin_devices_group))
+            .route("/api/admin/policy", post(policy_update))
             .route("/api/audit/sessions", get(audit_sessions))
             .route("/api/audit/files", get(audit_files))
             .route("/api/audit/alarms", get(audit_alarms))
@@ -11410,7 +12040,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 0, 1));
+        assert_eq!(current_pro_version(), (1, 1, 0, 1));
     }
 
     #[test]

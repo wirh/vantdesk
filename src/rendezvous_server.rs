@@ -858,6 +858,20 @@ impl RendezvousServer {
                     // this flow carries no relay_server — B only
                     // acknowledges — so the RelayResponse branch cannot
                     // record it.
+                    if !Self::policy_check(&rf.token, &rf.id, rf.conn_type.value(), addr).await {
+                        log::info!(
+                            "Refusing unauthorized relay request from {} for peer {} (device-group policy)",
+                            addr, rf.id
+                        );
+                        let mut msg_out = RendezvousMessage::new();
+                        msg_out.set_relay_response(RelayResponse {
+                            uuid: rf.uuid.clone(),
+                            refuse_reason: Self::POLICY_REJECT.to_owned(),
+                            ..Default::default()
+                        });
+                        self.send_to_tcp(msg_out, addr).await;
+                        return true;
+                    }
                     let peer_b = rf.id.clone();
                     let relay_used = rf.relay_server.clone();
                     if let Some(peer) = self.pm.get_in_memory(&rf.id).await {
@@ -1119,11 +1133,243 @@ impl RendezvousServer {
     /// connection. Same bilingual shape as the self-connection refusal.
     const MUST_LOGIN_REJECT: &'static str =
         "未登录，无法连接 / The connection is not allowed. You have not logged in.";
+    const POLICY_REJECT: &'static str =
+        "无权连接该设备 / No permission to connect to this device.";
 
     /// Pure must-login decision: refuse only when the switch is on and
     /// the controller's token resolved to no device.
     fn must_login_refused(must_login: bool, controller_device: &Option<String>) -> bool {
         must_login && controller_device.is_none()
+    }
+
+    /// Permission bit for a ConnType value: 1 control (DEFAULT and
+    /// RDP), 2 file transfer, 4 port forward, 8 terminal, 16 camera.
+    /// Unknown values count as control.
+    fn conn_perm_bit(conn_type: i32) -> i64 {
+        match conn_type {
+            1 => 2,
+            2 => 4,
+            4 => 16,
+            5 => 8,
+            _ => 1,
+        }
+    }
+
+    /// Pure authorization decision (v1.1.0 device groups). Admins and
+    /// the device owner always pass. Open mode: a device group with
+    /// no grants (including ungrouped devices) is unrestricted, as
+    /// before this feature. Otherwise — strict mode, or a group that
+    /// has grants — the controller must be logged in and hold a grant
+    /// covering this connection type.
+    fn policy_allowed(
+        strict: bool,
+        group_has_grants: bool,
+        is_admin: bool,
+        is_owner: bool,
+        logged_in: bool,
+        granted_perms: i64,
+        conn_bit: i64,
+    ) -> bool {
+        if is_admin || is_owner {
+            return true;
+        }
+        if !strict && !group_has_grants {
+            return true;
+        }
+        logged_in && granted_perms & conn_bit != 0
+    }
+
+    /// Authorization check for one connection attempt: resolves the
+    /// controller from its login token and the target device's
+    /// owner/group/grants from the account database, then applies
+    /// policy_allowed. No API database at all means the feature is
+    /// not configured and the attempt proceeds. A database that
+    /// exists but cannot be read fails closed (refused), matching
+    /// login_context. A target with no devices row is treated as
+    /// ungrouped with no owner. Refusals are recorded in op_log on a
+    /// best-effort basis (separate short-lived write connection;
+    /// failures only log).
+    async fn policy_check(token: &str, target_id: &str, conn_type: i32, addr: SocketAddr) -> bool {
+        let path = std::env::var("API_DB_PATH").unwrap_or_else(|_| "api_v1.sqlite3".to_owned());
+        Self::policy_check_at(token, target_id, conn_type, addr, &path).await
+    }
+
+    async fn policy_check_at(
+        token: &str,
+        target_id: &str,
+        conn_type: i32,
+        addr: SocketAddr,
+        path: &str,
+    ) -> bool {
+        if !std::path::Path::new(path).exists() {
+            return true;
+        }
+        let mut opts = SqliteConnectOptions::new().filename(path).read_only(true);
+        opts.log_statements(log::LevelFilter::Off);
+        let pool = match SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+        {
+            Ok(p) => p,
+            Err(e) => {
+                log::warn!("policy_check: cannot open {path}: {e}; failing closed");
+                return false;
+            }
+        };
+        let result = Self::policy_check_pool(&pool, token, target_id, conn_type).await;
+        pool.close().await;
+        match result {
+            Ok((allowed, username)) => {
+                if !allowed {
+                    Self::record_policy_refusal(path, &username, target_id, addr).await;
+                }
+                allowed
+            }
+            Err(e) => {
+                log::warn!("policy_check: {e}; failing closed");
+                false
+            }
+        }
+    }
+
+    async fn policy_check_pool(
+        pool: &sqlx::SqlitePool,
+        token: &str,
+        target_id: &str,
+        conn_type: i32,
+    ) -> Result<(bool, String), String> {
+        // Tables may not exist on a database created before v1.1.0
+        // whose API process has not run since the upgrade; treat a
+        // missing table as "feature not configured" only when the
+        // strict switch is also absent. Simplest safe read: any
+        // missing-table error below propagates and fails closed,
+        // except the settings read which defaults to open.
+        let strict = match sqlx::query("select value from settings where key = 'policy_strict'")
+            .fetch_optional(pool)
+            .await
+        {
+            Ok(Some(row)) => row.try_get::<String, _>("value").unwrap_or_default() == "1",
+            Ok(None) => false,
+            Err(e) => return Err(format!("policy_strict query failed: {e}")),
+        };
+        // Controller identity from the login token.
+        let (username, is_admin) = if token.is_empty() {
+            (String::new(), false)
+        } else {
+            match sqlx::query(
+                "select ct.username as username, coalesce(u.is_admin, 0) as is_admin from client_tokens ct left join users u on u.username = ct.username where ct.token = ? and coalesce(u.disabled, 0) = 0",
+            )
+            .bind(token)
+            .fetch_optional(pool)
+            .await
+            {
+                Ok(Some(row)) => (
+                    row.try_get::<String, _>("username").unwrap_or_default(),
+                    row.try_get::<i64, _>("is_admin").unwrap_or(0) != 0,
+                ),
+                Ok(None) => (String::new(), false),
+                Err(e) => return Err(format!("token query failed: {e}")),
+            }
+        };
+        let logged_in = !username.is_empty();
+        // Target device owner + group. Multiple rows can share a
+        // device_id (reinstalled peers); any row's group counts, and
+        // ownership by any row counts — the strictest reading would
+        // lock owners out after a reinstall.
+        let rows = sqlx::query("select username, group_id from devices where device_id = ?")
+            .bind(target_id)
+            .fetch_all(pool)
+            .await
+            .map_err(|e| format!("device query failed: {e}"))?;
+        let is_owner = logged_in
+            && rows.iter().any(|r| {
+                r.try_get::<Option<String>, _>("username")
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    == Some(username.as_str())
+            });
+        let group_ids: Vec<i64> = rows
+            .iter()
+            .filter_map(|r| r.try_get::<Option<i64>, _>("group_id").ok().flatten())
+            .collect();
+        if group_ids.is_empty() {
+            let allowed = Self::policy_allowed(
+                strict, false, is_admin, is_owner, logged_in, 0,
+                Self::conn_perm_bit(conn_type),
+            );
+            return Ok((allowed, username));
+        }
+        // Grants on any of the target's groups: whether any grant
+        // exists (open-mode gate) and the controller's merged perms
+        // (direct user grant + user-group grants).
+        let mut group_has_grants = false;
+        let mut granted_perms: i64 = 0;
+        for gid in &group_ids {
+            let any = sqlx::query("select count(*) as c from group_grants where device_group_id = ?")
+                .bind(gid)
+                .fetch_one(pool)
+                .await
+                .map_err(|e| format!("grant count query failed: {e}"))?;
+            if any.try_get::<i64, _>("c").unwrap_or(0) > 0 {
+                group_has_grants = true;
+            }
+            if logged_in {
+                let rows = sqlx::query(
+                    "select perms from group_grants where device_group_id = ? and ((subject_type = 'user' and subject = ?) or (subject_type = 'user_group' and subject in (select ug.name from user_groups ug join user_group_members m on m.group_id = ug.id where m.username = ?)))",
+                )
+                .bind(gid)
+                .bind(&username)
+                .bind(&username)
+                .fetch_all(pool)
+                .await
+                .map_err(|e| format!("grant query failed: {e}"))?;
+                for r in rows {
+                    granted_perms |= r.try_get::<i64, _>("perms").unwrap_or(0);
+                }
+            }
+        }
+        let allowed = Self::policy_allowed(
+            strict,
+            group_has_grants,
+            is_admin,
+            is_owner,
+            logged_in,
+            granted_perms,
+            Self::conn_perm_bit(conn_type),
+        );
+        Ok((allowed, username))
+    }
+
+    async fn record_policy_refusal(path: &str, username: &str, target_id: &str, addr: SocketAddr) {
+        let mut opts = SqliteConnectOptions::new().filename(path);
+        opts.log_statements(log::LevelFilter::Off);
+        let pool = match SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+        {
+            Ok(p) => p,
+            Err(e) => {
+                log::warn!("record_policy_refusal: cannot open {path}: {e}");
+                return;
+            }
+        };
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let _ = sqlx::query(
+            "insert into op_log(ts, username, ip, action, detail) values(?, ?, ?, 'policy_refuse', ?)",
+        )
+        .bind(ts)
+        .bind(username)
+        .bind(addr.ip().to_string())
+        .bind(target_id)
+        .execute(&pool)
+        .await;
+        pool.close().await;
     }
 
     /// (must-login enabled, device the login token was issued for) from
@@ -1319,6 +1565,20 @@ impl RendezvousServer {
             let mut msg_out = RendezvousMessage::new();
             msg_out.set_punch_hole_response(PunchHoleResponse {
                 other_failure: Self::MUST_LOGIN_REJECT.to_owned(),
+                ..Default::default()
+            });
+            return Ok((msg_out, None));
+        }
+        // Device-group authorization (v1.1.0): same gate on the
+        // relay path below, so neither transport bypasses it.
+        if !Self::policy_check(&ph.token, &id, ph.conn_type.value(), addr).await {
+            log::info!(
+                "Refusing unauthorized punch-hole request from {} for peer {} (device-group policy)",
+                addr, id
+            );
+            let mut msg_out = RendezvousMessage::new();
+            msg_out.set_punch_hole_response(PunchHoleResponse {
+                other_failure: Self::POLICY_REJECT.to_owned(),
                 ..Default::default()
             });
             return Ok((msg_out, None));
@@ -2307,6 +2567,100 @@ mod tests {
             true,
             &Some("111222333".to_owned())
         ));
+    }
+
+    #[test]
+    fn policy_allowed_matrix() {
+        let a = RendezvousServer::policy_allowed;
+        // open mode, group without grants (incl. ungrouped): unrestricted
+        assert!(a(false, false, false, false, false, 0, 1));
+        assert!(a(false, false, false, false, true, 0, 2));
+        // open mode, group with grants: grant must cover the type
+        assert!(a(false, true, false, false, true, 1, 1));
+        assert!(!a(false, true, false, false, true, 1, 2));
+        assert!(!a(false, true, false, false, true, 0, 1));
+        assert!(!a(false, true, false, false, false, 31, 1));
+        // strict mode: ungrouped/no-grant groups also restricted
+        assert!(!a(true, false, false, false, true, 0, 1));
+        assert!(a(true, true, false, false, true, 8, 8));
+        assert!(!a(true, true, false, false, true, 8, 1));
+        // admin and owner always pass, even strict + notionally ungranted
+        assert!(a(true, false, true, false, true, 0, 16));
+        assert!(a(true, true, false, true, true, 0, 4));
+        // conn type bits: RDP counts as control
+        assert_eq!(RendezvousServer::conn_perm_bit(0), 1);
+        assert_eq!(RendezvousServer::conn_perm_bit(3), 1);
+        assert_eq!(RendezvousServer::conn_perm_bit(1), 2);
+        assert_eq!(RendezvousServer::conn_perm_bit(2), 4);
+        assert_eq!(RendezvousServer::conn_perm_bit(5), 8);
+        assert_eq!(RendezvousServer::conn_perm_bit(4), 16);
+    }
+
+    #[hbb_common::tokio::test]
+    async fn policy_check_db() {
+        let path = std::env::temp_dir()
+            .join(format!("vantdesk-policy-test-{}.sqlite3", std::process::id()))
+            .to_string_lossy()
+            .to_string();
+        let _ = std::fs::remove_file(&path);
+        let mut opts = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+        opts.log_statements(log::LevelFilter::Off);
+        let pool = SqlitePoolOptions::new().connect_with(opts).await.unwrap();
+        for stmt in [
+            "create table settings(key text primary key, value text not null)",
+            "create table users(id integer primary key, username text unique, is_admin integer default 0, disabled integer default 0)",
+            "create table client_tokens(token text primary key, username text, device_id text default '')",
+            "create table devices(device_id text, uuid text, username text, group_id integer)",
+            "create table device_groups(id integer primary key, name text)",
+            "create table user_groups(id integer primary key, name text)",
+            "create table user_group_members(group_id integer, username text)",
+            "create table group_grants(id integer primary key, subject_type text, subject text, device_group_id integer, perms integer)",
+            "create table op_log(id integer primary key, ts integer, username text, ip text, action text, detail text)",
+            "insert into users(username, is_admin) values('admin', 1), ('alice', 0), ('bob', 0), ('carol', 0)",
+            "insert into client_tokens(token, username, device_id) values('tok-admin','admin','100'),('tok-alice','alice','101'),('tok-bob','bob','102'),('tok-carol','carol','103')",
+            "insert into device_groups(id, name) values(1, 'servers'), (2, 'empty')",
+            "insert into devices(device_id, uuid, username, group_id) values('200','u1','alice',1),('201','u2','alice',2),('202','u3','alice',null)",
+            "insert into user_groups(id, name) values(1, 'ops')",
+            "insert into user_group_members(group_id, username) values(1, 'bob')",
+            "insert into group_grants(subject_type, subject, device_group_id, perms) values('user_group','ops',1,1)",
+        ] {
+            sqlx::query(stmt).execute(&pool).await.unwrap();
+        }
+        pool.close().await;
+        let addr = SocketAddr::from(([127, 0, 0, 1], 12345));
+        let check = |token: &'static str, target: &'static str, conn: i32| {
+            let path = path.clone();
+            async move {
+                RendezvousServer::policy_check_at(token, target, conn, addr, &path).await
+            }
+        };
+        // open mode: bob via user-group grant may control, not file-transfer
+        assert!(check("tok-bob", "200", 0).await);
+        assert!(!check("tok-bob", "200", 1).await);
+        // carol has no grant on a granted group
+        assert!(!check("tok-carol", "200", 0).await);
+        // owner and admin always pass
+        assert!(check("tok-alice", "200", 1).await);
+        assert!(check("tok-admin", "200", 5).await);
+        // open mode: grant-less group and ungrouped unrestricted, even logged out
+        assert!(check("", "201", 0).await);
+        assert!(check("", "202", 0).await);
+        assert!(check("bad-token", "202", 0).await);
+        // strict mode
+        let mut opts = SqliteConnectOptions::new().filename(&path);
+        opts.log_statements(log::LevelFilter::Off);
+        let pool = SqlitePoolOptions::new().connect_with(opts).await.unwrap();
+        sqlx::query("insert into settings(key, value) values('policy_strict', '1')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        assert!(!check("tok-carol", "201", 0).await);
+        assert!(!check("tok-carol", "202", 0).await);
+        assert!(!check("", "202", 0).await);
+        assert!(check("tok-alice", "202", 0).await);
+        assert!(check("tok-bob", "200", 0).await);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

@@ -356,6 +356,8 @@ input[type="checkbox"]:checked{background:var(--accent)}
 input[type="checkbox"]:checked::after{transform:translateX(19px)}
 input[type="checkbox"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 input[type="checkbox"]:disabled{opacity:.5;cursor:default}
+input.dev-check{appearance:auto;-webkit-appearance:auto;width:16px;height:16px;border-radius:0;background:none;accent-color:var(--accent)}
+input.dev-check::after{content:none}
 .switch-row{display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer}
 dialog{border:1px solid var(--border);border-radius:8px;background:var(--elevated);color:var(--text);padding:24px}
 dialog:modal{overscroll-behavior:contain}
@@ -484,6 +486,26 @@ const I18N={zh:{
 'nav.g_devices':'设备与审计','nav.g_manage':'管理与工具','nav.collapse':'收起侧边栏',
 'nav.expand':'展开侧边栏','nav.label':'主导航',
 'nav.relays':'中继节点','nav.logs':'日志管理',
+'nav.groups':'设备分组',
+'grp.title':'设备分组','grp.strict':'严格模式（所有设备仅归属人、管理员与被授权者可连接）',
+'grp.dg_title':'设备组','grp.ug_title':'用户组','grp.grant_title':'授权',
+'grp.name':'名称','grp.note':'备注','grp.devices':'设备数','grp.grants':'授权数','grp.members':'成员',
+'grp.new_dg':'新建设备组','grp.new_ug':'新建用户组','grp.rename':'改名','grp.empty':'暂无',
+'grp.del_dg_confirm':'删除设备组「{n}」？组内设备变为未分组，相关授权一并删除。删除不可恢复。',
+'grp.del_ug_confirm':'删除用户组「{n}」？成员关系与相关授权一并删除。删除不可恢复。',
+'grp.subject':'授权对象','grp.subject_user':'用户','grp.subject_ug':'用户组','grp.to_group':'设备组',
+'grp.perms':'允许的连接','grp.perm_control':'远程控制','grp.perm_file':'文件传输','grp.perm_port':'端口转发','grp.perm_terminal':'终端','grp.perm_camera':'摄像头',
+'grp.add_grant':'添加授权','grp.del_grant_confirm':'删除这条授权？删除不可恢复。',
+'grp.add_member':'添加成员','grp.pick_user':'选择用户','grp.pick_subject':'选择对象','grp.pick_group':'选择设备组',
+'grp.need_perm':'至少勾选一种连接','grp.saved':'已保存',
+'dev.group':'分组','dev.ungrouped':'未分组','dev.group_all':'全部分组','dev.move_to':'移至','dev.move':'移动','dev.selected':'已选 {n} 台',
+'log.lines':'{n} 行',
+'log.act.device_group_create':'新建设备组','log.act.device_group_update':'修改设备组','log.act.device_group_delete':'删除设备组',
+'log.act.user_group_create':'新建用户组','log.act.user_group_update':'修改用户组','log.act.user_group_delete':'删除用户组',
+'log.act.user_group_member_add':'用户组加成员','log.act.user_group_member_remove':'用户组移成员',
+'log.act.grant_save':'保存授权','log.act.grant_delete':'删除授权','log.act.devices_group_move':'设备移组',
+'log.act.policy_mode':'修改授权模式','log.act.policy_refuse':'拒绝未授权连接',
+
 'theme.light':'浅色','theme.dark':'深色','theme.system':'跟随系统',
 'av.title':'修改头像','av.upload':'上传图片','av.bad_image':'图片读取失败',
 'log.op_title':'操作日志','log.presence_title':'设备日志','log.presence_ph':'设备 ID / 用户名','log.event':'事件','log.user_ph':'账号','log.all_actions':'全部动作','log.clear':'清空','log.clear_confirm':'清空全部操作日志？删除不可恢复。','log.empty':'暂无记录','log.time':'时间','log.ip':'来源 IP','log.action':'动作','log.detail':'详情','log.srv_title':'服务端日志','log.srv_pick':'选择要查看的日志文件',
@@ -676,6 +698,26 @@ const I18N={zh:{
 'nav.g_devices':'Devices & Audit','nav.g_manage':'Admin & Tools','nav.collapse':'Collapse sidebar',
 'nav.expand':'Expand sidebar','nav.label':'Main navigation',
 'nav.relays':'Relay Nodes','nav.logs':'Log Management',
+'nav.groups':'Device Groups',
+'grp.title':'Device Groups','grp.strict':'Strict mode (only owners, admins and granted users may connect)',
+'grp.dg_title':'Device Groups','grp.ug_title':'User Groups','grp.grant_title':'Grants',
+'grp.name':'Name','grp.note':'Note','grp.devices':'Devices','grp.grants':'Grants','grp.members':'Members',
+'grp.new_dg':'New device group','grp.new_ug':'New user group','grp.rename':'Rename','grp.empty':'None yet',
+'grp.del_dg_confirm':'Delete device group "{n}"? Its devices become ungrouped and its grants are removed. This cannot be undone.',
+'grp.del_ug_confirm':'Delete user group "{n}"? Memberships and its grants are removed. This cannot be undone.',
+'grp.subject':'Grantee','grp.subject_user':'User','grp.subject_ug':'User group','grp.to_group':'Device group',
+'grp.perms':'Allowed connections','grp.perm_control':'Remote control','grp.perm_file':'File transfer','grp.perm_port':'Port forwarding','grp.perm_terminal':'Terminal','grp.perm_camera':'Camera',
+'grp.add_grant':'Add grant','grp.del_grant_confirm':'Delete this grant? This cannot be undone.',
+'grp.add_member':'Add member','grp.pick_user':'Pick a user','grp.pick_subject':'Pick a grantee','grp.pick_group':'Pick a device group',
+'grp.need_perm':'Select at least one connection type','grp.saved':'Saved',
+'dev.group':'Group','dev.ungrouped':'Ungrouped','dev.group_all':'All groups','dev.move_to':'Move to','dev.move':'Move','dev.selected':'{n} selected',
+'log.lines':'{n} lines',
+'log.act.device_group_create':'Create device group','log.act.device_group_update':'Update device group','log.act.device_group_delete':'Delete device group',
+'log.act.user_group_create':'Create user group','log.act.user_group_update':'Update user group','log.act.user_group_delete':'Delete user group',
+'log.act.user_group_member_add':'Add user-group member','log.act.user_group_member_remove':'Remove user-group member',
+'log.act.grant_save':'Save grant','log.act.grant_delete':'Delete grant','log.act.devices_group_move':'Move devices to group',
+'log.act.policy_mode':'Change policy mode','log.act.policy_refuse':'Refuse unauthorized connection',
+
 'theme.light':'Light','theme.dark':'Dark','theme.system':'System',
 'av.title':'Change Avatar','av.upload':'Upload Image','av.bad_image':'Could not read the image',
 'log.op_title':'Operation Log','log.presence_title':'Device Log','log.presence_ph':'Device ID / username','log.event':'Event','log.user_ph':'Account','log.all_actions':'All actions','log.clear':'Clear','log.clear_confirm':'Clear the whole operation log? This cannot be undone.','log.empty':'No records','log.time':'Time','log.ip':'Source IP','log.action':'Action','log.detail':'Detail','log.srv_title':'Server Logs','log.srv_pick':'Pick a log file to view',
@@ -838,6 +880,7 @@ function applyI18n(){
   document.querySelectorAll('[data-i18n-title]').forEach(el=>{el.title=t(el.getAttribute('data-i18n-title'));});
   document.querySelectorAll('[data-i18n-aria]').forEach(el=>{el.setAttribute('aria-label',t(el.getAttribute('data-i18n-aria')));});
   document.querySelectorAll('[data-i18n-alt]').forEach(el=>{el.alt=t(el.getAttribute('data-i18n-alt'));});
+  document.querySelectorAll('[data-i18n-lines]').forEach(el=>{el.textContent=t('log.lines').replace('{n}',el.getAttribute('data-i18n-lines'));});
   document.querySelectorAll('.langbtn').forEach(b=>b.classList.toggle('active',b.getAttribute('data-lang')===l));
   if(window.__pageTitleKey){const ti=t(window.__pageTitleKey);if(ti&&ti!==window.__pageTitleKey)document.title=ti;}
 }
@@ -2580,6 +2623,7 @@ var qrcode = function() {
 <button data-s="overview" class="active" title="概览" data-i18n-title="nav.overview"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></span><span class="nav-label" data-i18n="nav.overview">概览</span></button>
 <div class="nav-group-label" data-i18n="nav.g_devices">设备与审计</div>
 <button data-s="devices" title="设备" data-i18n-title="nav.devices"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="9" rx="1"/><path d="M6 14h4M8 11v3"/></svg></span><span class="nav-label" data-i18n="nav.devices">设备</span></button>
+<button data-s="groups" class="adminonly" title="设备分组" data-i18n-title="nav.groups"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="1.8" width="5.4" height="5.4" rx="1"/><rect x="8.8" y="1.8" width="5.4" height="5.4" rx="1"/><rect x="1.8" y="8.8" width="5.4" height="5.4" rx="1"/><rect x="8.8" y="8.8" width="5.4" height="5.4" rx="1"/></svg></span><span class="nav-label" data-i18n="nav.groups">设备分组</span></button>
 <button data-s="audit" title="审计日志" data-i18n-title="nav.audit"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="2" width="9" height="12" rx="1"/><path d="M6 5.5h4M6 8.5h4M6 11.5h2.5"/></svg></span><span class="nav-label" data-i18n="nav.audit">审计日志</span></button>
 <div class="nav-group-label" data-i18n="nav.g_manage">管理与工具</div>
 <button data-s="genclient" title="生成客户端" data-i18n-title="nav.genclient"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8.5M4.5 7.5 8 11l3.5-3.5M3 13.5h10"/></svg></span><span class="nav-label" data-i18n="nav.genclient">生成客户端</span></button>
@@ -2635,6 +2679,17 @@ var qrcode = function() {
 <p class="muted" data-i18n="cfg.qr_hint">安卓客户端在服务器设置页点扫码图标，扫此码即可导入配置。</p>
 <p style="margin:12px 0 0"><button class="ghost" id="cfg-qr-close" data-i18n="app.close">关闭</button></p>
 </dialog>
+<dialog id="grp-edit-dialog" aria-labelledby="grp-edit-title" style="max-width:420px;width:92vw">
+<h2 id="grp-edit-title" style="margin-top:0"></h2>
+<form id="grp-edit-form" method="post">
+<label for="grp-edit-name" data-i18n="grp.name">名称</label>
+<input id="grp-edit-name" required maxlength="64">
+<label for="grp-edit-note" data-i18n="grp.note">备注</label>
+<input id="grp-edit-note" maxlength="200">
+<div class="err" id="grp-edit-err"></div>
+<p style="display:flex;gap:8px;justify-content:flex-end;margin:12px 0 0"><button type="button" class="ghost" id="grp-edit-cancel" data-i18n="app.cancel">取消</button><button type="submit" id="grp-edit-save" data-i18n="dev.save">保存</button></p>
+</form>
+</dialog>
 <section id="s-profile">
 <div class="profile-col">
 <div class="card account-card"><span id="profile-av"></span><div class="account-meta"><div class="account-name" id="profile-name"></div><div class="muted" id="profile-role"></div></div>
@@ -2683,8 +2738,37 @@ var qrcode = function() {
 <section id="s-devices">
 <div class="card">
 <p class="muted"><button class="ghost" id="dev-refresh" data-i18n="dev.refresh">刷新</button> <span id="dev-updated"></span> <span class="dev-stale" id="dev-stale" data-i18n="dev.stale" hidden>数据可能过期</span> <button class="ghost" id="dev-details-toggle">详情</button></p>
-<p><button class="ghost aud-tab active" data-devfilter="all" data-i18n="dev.filter_all">全部</button> <button class="ghost aud-tab" data-devfilter="online" data-i18n="dev.filter_online">在线</button> <button class="ghost aud-tab" data-devfilter="offline" data-i18n="dev.filter_offline">离线</button> <button class="ghost aud-tab" data-devfilter="unbound" data-i18n="dev.filter_unbound">未绑定</button></p>
+<p><button class="ghost aud-tab active" data-devfilter="all" data-i18n="dev.filter_all">全部</button> <button class="ghost aud-tab" data-devfilter="online" data-i18n="dev.filter_online">在线</button> <button class="ghost aud-tab" data-devfilter="offline" data-i18n="dev.filter_offline">离线</button> <button class="ghost aud-tab" data-devfilter="unbound" data-i18n="dev.filter_unbound">未绑定</button> <select id="dev-group-filter" class="adminonly" style="width:160px" aria-label="分组" data-i18n-aria="dev.group"></select> <span id="dev-batch" class="adminonly" hidden><span class="muted" id="dev-selected"></span> <label for="dev-move-target" data-i18n="dev.move_to">移至</label> <select id="dev-move-target" style="width:160px"></select> <button id="dev-move-btn" data-i18n="dev.move">移动</button></span></p>
 <div id="dev-list" data-i18n="app.loading">加载中…</div></div>
+</section>
+
+
+<section id="s-groups">
+<div class="card adminonly">
+<label class="switch-row"><input type="checkbox" id="grp-strict"> <span data-i18n="grp.strict">严格模式（所有设备仅归属人、管理员与被授权者可连接）</span></label>
+</div>
+<div class="card adminonly"><h2 data-i18n="grp.dg_title">设备组</h2>
+<p><button id="grp-new-dg" data-i18n="grp.new_dg">新建设备组</button></p>
+<div id="grp-dg-list" data-i18n="app.loading">加载中…</div></div>
+<div class="card adminonly"><h2 data-i18n="grp.ug_title">用户组</h2>
+<p><button id="grp-new-ug" data-i18n="grp.new_ug">新建用户组</button></p>
+<div id="grp-ug-list" data-i18n="app.loading">加载中…</div></div>
+<div class="card adminonly"><h2 data-i18n="grp.grant_title">授权</h2>
+<div id="grp-grant-list" data-i18n="app.loading">加载中…</div>
+<p class="filter-row" style="margin-top:12px">
+<select id="grp-subject-type" style="width:130px" aria-label="授权对象" data-i18n-aria="grp.subject"><option value="user" data-i18n="grp.subject_user">用户</option><option value="user_group" data-i18n="grp.subject_ug">用户组</option></select>
+<select id="grp-subject" style="width:180px" aria-label="授权对象" data-i18n-aria="grp.subject"></select>
+<select id="grp-to-group" style="width:180px" aria-label="设备组" data-i18n-aria="grp.to_group"></select>
+</p>
+<p id="grp-perms" style="display:flex;gap:14px;flex-wrap:wrap;margin:8px 0">
+<label class="switch-row"><input type="checkbox" class="grp-perm" value="1" checked> <span data-i18n="grp.perm_control">远程控制</span></label>
+<label class="switch-row"><input type="checkbox" class="grp-perm" value="2"> <span data-i18n="grp.perm_file">文件传输</span></label>
+<label class="switch-row"><input type="checkbox" class="grp-perm" value="4"> <span data-i18n="grp.perm_port">端口转发</span></label>
+<label class="switch-row"><input type="checkbox" class="grp-perm" value="8"> <span data-i18n="grp.perm_terminal">终端</span></label>
+<label class="switch-row"><input type="checkbox" class="grp-perm" value="16"> <span data-i18n="grp.perm_camera">摄像头</span></label>
+</p>
+<p><button id="grp-add-grant" data-i18n="grp.add_grant">添加授权</button></p>
+</div>
 </section>
 
 <section id="s-relays">
@@ -2713,7 +2797,7 @@ var qrcode = function() {
 <div class="card adminonly" id="locks-card"><h2 data-i18n="lock.title">被锁定 IP 与账号</h2>
 <div id="locks-list" data-i18n="app.loading">加载中…</div></div>
 <div class="card adminonly"><h2 data-i18n="log.srv_title">服务端日志</h2>
-<p><button class="ghost" data-srvlog="hbbs">hbbs.log</button> <button class="ghost" data-srvlog="hbbr">hbbr.log</button> <select id="srvlog-lines" style="width:110px"><option value="100">100 行</option><option value="200" selected>200 行</option><option value="500">500 行</option><option value="1000">1000 行</option></select></p>
+<p><button class="ghost" data-srvlog="hbbs">hbbs.log</button> <button class="ghost" data-srvlog="hbbr">hbbr.log</button> <select id="srvlog-lines" style="width:110px"><option value="100" data-i18n-lines="100">100 行</option><option value="200" selected data-i18n-lines="200">200 行</option><option value="500" data-i18n-lines="500">500 行</option><option value="1000" data-i18n-lines="1000">1000 行</option></select></p>
 <pre class="logview" id="srvlog-view" data-i18n="log.srv_pick">选择要查看的日志文件</pre></div>
 </section>
 
@@ -2937,6 +3021,7 @@ window.__onLangChange=()=>{
   setTopTitle(s);applySbCollapsed();
   if(s==='overview')loadOverview(); if(s==='devices')loadDevices();
   if(s==='relays')loadDevices();
+  if(s==='groups')loadGroups();
   if(s==='logs'){if(ME&&ME.is_admin){loadOpLog(LOG_PAGE);loadLocks();}loadPresence(PRES_PAGE);}
   if(s==='audit')loadAuditCurrent();
   if(s==='users')loadUsers(); if(s==='tokens')loadTokens();
@@ -2949,10 +3034,10 @@ window.__onLangChange=()=>{
 // v38: hash routing — the console section lives in the URL (#/devices,
 // #/devices/relay-3), so a refresh or browser back/forward restores the
 // same view instead of always landing on overview.
-const SECTIONS=['overview','devices','audit','users','tokens','genclient','settings','relays','logs','profile'];
+const SECTIONS=['overview','devices','groups','audit','users','tokens','genclient','settings','relays','logs','profile'];
 function sectionAllowed(s){
   if(SECTIONS.indexOf(s)<0)return false;
-  if(s==='users'||s==='settings'||s==='relays')return !!(ME&&ME.is_admin);
+  if(s==='users'||s==='settings'||s==='relays'||s==='groups')return !!(ME&&ME.is_admin);
   return true;
 }
 function parseHash(){
@@ -2974,6 +3059,7 @@ function showSection(s,relay){
   if(s!=='relays')closeRelayDetail();
   if(s==='overview')loadOverview();
   if(s==='devices')loadDevices();
+  if(s==='groups')loadGroups();
   if(s==='relays'){
     if(relay){ loadDevices().then(()=>{ const r=parseHash(); if(r.s==='relays'&&r.relay===relay&&RELAY_DETAIL_ID!==relay)showRelay(relay); }); }
     else{ closeRelayDetail(); loadDevices(); }
@@ -3019,7 +3105,7 @@ $('dev-refresh').onclick=()=>loadDevices();
 // Device list state: cached payload for client-side filters, a 30 s
 // auto-refresh (only while the devices section is visible), and a
 // stale flag when the data is over 60 s old.
-let DEV_CACHE=null,DEV_FILTER='all',DEV_TIMER=null,DEV_LAST_LOAD=0,DEV_RENDERED=[];
+let DEV_CACHE=null,DEV_FILTER='all',DEV_TIMER=null,DEV_LAST_LOAD=0,DEV_RENDERED=[],DEV_GROUP_FILTER='all',DEV_SELECTED=new Set();
 function devIsOnline(d,now){return (now-d.last_seen)<300;}
 function renderDevStat(){
   if(!ME||!ME.is_admin||!DEV_CACHE)return;
@@ -3032,11 +3118,22 @@ function renderDevices(){
   if(DEV_FILTER==='online')list=list.filter(d=>devIsOnline(d,j.now));
   else if(DEV_FILTER==='offline')list=list.filter(d=>!devIsOnline(d,j.now));
   else if(DEV_FILTER==='unbound')list=list.filter(d=>!d.username);
+  if(DEV_GROUP_FILTER==='none')list=list.filter(d=>!d.group_id);
+  else if(DEV_GROUP_FILTER!=='all')list=list.filter(d=>String(d.group_id)===DEV_GROUP_FILTER);
   DEV_RENDERED=list;
+  syncDevGroupControls();
   if(!list.length){$('dev-list').innerHTML='<p class="muted">'+t('dev.empty')+'</p>';return;}
   const admin=!!(ME&&ME.is_admin);
-  $('dev-list').innerHTML=totalLine(list.length)+tableOpen(t('dev.title'),[t('dev.id'),t('dev.status'),t('dev.hostname'),t('dev.os'),t('dev.owner'),t('dev.version'),t('dev.last_seen'),t('dev.last_relay')],860,'','<colgroup><col style="width:11%"><col style="width:8%"><col style="width:14%"><col style="width:16%"><col style="width:13%"><col style="width:7%"><col style="width:15%"><col style="width:16%"></colgroup>')+
-    list.map((d,i)=>`<tr><td class="mono">${esc(d.device_id)}</td><td>${devIsOnline(d,j.now)?'<span class="pill on">'+t('dev.online')+'</span>':'<span class="pill off">'+t('dev.offline')+'</span>'}</td><td class="trunc" title="${esc(d.hostname||'-')}">${esc(d.hostname||'-')}</td><td class="trunc" title="${esc(d.os||'-')}">${d.os?'<span class="os-chip">'+esc(d.os)+'</span>':'-'}</td>${devOwnerCell(d,i,admin)}<td class="mono">${esc(d.version||'-')}</td><td class="trunc" title="${esc(d.last_seen?fmtTime(d.last_seen):'-')}">${d.last_seen?fmtTime(d.last_seen):'-'}</td><td class="trunc mono" title="${esc(d.last_relay||'-')}">${esc(d.last_relay||'-')}</td></tr>`).join('')+TABLE_CLOSE;
+  const headers=admin?['',t('dev.id'),t('dev.status'),t('dev.hostname'),t('dev.os'),t('dev.owner'),t('dev.group'),t('dev.version'),t('dev.last_seen'),t('dev.last_relay')]:[t('dev.id'),t('dev.status'),t('dev.hostname'),t('dev.os'),t('dev.owner'),t('dev.group'),t('dev.version'),t('dev.last_seen'),t('dev.last_relay')];
+  const cols=admin?'<colgroup><col style="width:4%"><col style="width:10%"><col style="width:7%"><col style="width:12%"><col style="width:14%"><col style="width:12%"><col style="width:10%"><col style="width:6%"><col style="width:13%"><col style="width:12%"></colgroup>':'<colgroup><col style="width:11%"><col style="width:8%"><col style="width:13%"><col style="width:15%"><col style="width:13%"><col style="width:10%"><col style="width:7%"><col style="width:13%"><col style="width:10%"></colgroup>';
+  $('dev-list').innerHTML=totalLine(list.length)+tableOpen(t('dev.title'),headers,920,'',cols)+
+    list.map((d,i)=>`<tr>${admin?'<td><input type="checkbox" class="dev-check" data-i="'+i+'"'+(DEV_SELECTED.has(d.device_id+'|'+d.uuid)?' checked':'')+' aria-label="'+esc(d.device_id)+'"></td>':''}<td class="mono">${esc(d.device_id)}</td><td>${devIsOnline(d,j.now)?'<span class="pill on">'+t('dev.online')+'</span>':'<span class="pill off">'+t('dev.offline')+'</span>'}</td><td class="trunc" title="${esc(d.hostname||'-')}">${esc(d.hostname||'-')}</td><td class="trunc" title="${esc(d.os||'-')}">${d.os?'<span class="os-chip">'+esc(d.os)+'</span>':'-'}</td>${devOwnerCell(d,i,admin)}<td class="trunc" title="${esc(d.group_name||t('dev.ungrouped'))}">${d.group_name?esc(d.group_name):'<span class=muted>'+t('dev.ungrouped')+'</span>'}</td><td class="mono">${esc(d.version||'-')}</td><td class="trunc" title="${esc(d.last_seen?fmtTime(d.last_seen):'-')}">${d.last_seen?fmtTime(d.last_seen):'-'}</td><td class="trunc mono" title="${esc(d.last_relay||'-')}">${esc(d.last_relay||'-')}</td></tr>`).join('')+TABLE_CLOSE;
+  document.querySelectorAll('.dev-check').forEach(c=>c.onchange=()=>{
+    const d=DEV_RENDERED[parseInt(c.dataset.i,10)]; if(!d)return;
+    const k=d.device_id+'|'+d.uuid;
+    if(c.checked)DEV_SELECTED.add(k); else DEV_SELECTED.delete(k);
+    syncDevBatch();
+  });
   syncDevDetailsToggle();
 }
 function devOwnerCell(d,i,admin){
@@ -3102,6 +3199,147 @@ function devAutoTick(){
 }
 if(!DEV_TIMER)DEV_TIMER=setInterval(devAutoTick,30000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('s-devices').classList.contains('active'))loadDevices();});
+
+// ---- device groups & authorization (v1.1.0) ----
+let GRP=null,GRP_EDIT=null;
+function permLabels(perms){
+  const defs=[[1,'grp.perm_control'],[2,'grp.perm_file'],[4,'grp.perm_port'],[8,'grp.perm_terminal'],[16,'grp.perm_camera']];
+  return defs.filter(d=>perms&d[0]).map(d=>t(d[1])).join(curLang()==='en'?', ':'、');
+}
+async function loadGroups(){
+  let j; try{ j=await api('/api/admin/groups'); }catch(e){ if(e.message!=='unauth')loadFail($('grp-dg-list'),'loadGroups'); return; }
+  if(!j.ok){ loadFail($('grp-dg-list'),'loadGroups',j.error); return; }
+  GRP=j; renderGroups();
+}
+function renderGroups(){
+  if(!GRP)return;
+  $('grp-strict').checked=!!GRP.strict;
+  const dg=GRP.device_groups||[],ug=GRP.user_groups||[],grants=GRP.grants||[];
+  $('grp-dg-list').innerHTML=!dg.length?'<p class="muted">'+t('grp.empty')+'</p>':
+    tableOpen(t('grp.dg_title'),[t('grp.name'),t('grp.note'),t('grp.devices'),t('grp.grants'),t('usr.actions')],640,'','<colgroup><col style="width:24%"><col style="width:30%"><col style="width:12%"><col style="width:12%"><col style="width:22%"></colgroup>')+
+    dg.map(g=>'<tr><td class="trunc" title="'+esc(g.name)+'">'+esc(g.name)+'</td><td class="trunc" title="'+esc(g.note||'-')+'">'+esc(g.note||'-')+'</td><td>'+g.device_count+'</td><td>'+g.grant_count+'</td><td><button type="button" class="linkbtn" onclick="openGrpEdit(\'dg\','+g.id+')">'+t('grp.rename')+'</button> <button type="button" class="linkbtn danger" onclick="delDeviceGroup('+g.id+')">'+t('app.delete')+'</button></td></tr>').join('')+TABLE_CLOSE;
+  $('grp-ug-list').innerHTML=!ug.length?'<p class="muted">'+t('grp.empty')+'</p>':
+    tableOpen(t('grp.ug_title'),[t('grp.name'),t('grp.members'),t('usr.actions')],720,'','<colgroup><col style="width:20%"><col style="width:56%"><col style="width:24%"></colgroup>')+
+    ug.map(g=>{
+      const chips=(g.members||[]).map(m=>'<span class="badge">'+esc(m)+' <button type="button" class="linkbtn" title="'+t('app.delete')+'" aria-label="'+t('app.delete')+' '+esc(m)+'" onclick="removeMember('+g.id+',\''+esc(m)+'\')">×</button></span>').join(' ');
+      const opts=(GRP.users||[]).filter(u=>(g.members||[]).indexOf(u)<0).map(u=>'<option value="'+esc(u)+'">'+esc(u)+'</option>').join('');
+      return '<tr><td class="trunc" title="'+esc(g.name)+'">'+esc(g.name)+'</td><td>'+chips+' <select id="grp-member-'+g.id+'" style="width:150px" aria-label="'+t('grp.add_member')+'"><option value="">'+t('grp.pick_user')+'</option>'+opts+'</select> <button type="button" class="ghost" onclick="addMember('+g.id+')">'+t('grp.add_member')+'</button></td><td><button type="button" class="linkbtn" onclick="openGrpEdit(\'ug\','+g.id+')">'+t('grp.rename')+'</button> <button type="button" class="linkbtn danger" onclick="delUserGroup('+g.id+')">'+t('app.delete')+'</button></td></tr>';
+    }).join('')+TABLE_CLOSE;
+  const dgName=id=>{const g=dg.find(x=>x.id===id);return g?g.name:'#'+id;};
+  $('grp-grant-list').innerHTML=!grants.length?'<p class="muted">'+t('grp.empty')+'</p>':
+    tableOpen(t('grp.grant_title'),[t('grp.subject'),t('grp.to_group'),t('grp.perms'),t('usr.actions')],720,'','<colgroup><col style="width:26%"><col style="width:22%"><col style="width:36%"><col style="width:16%"></colgroup>')+
+    grants.map(g=>'<tr><td class="trunc" title="'+esc(g.subject)+'">'+esc(g.subject)+' <span class="badge">'+t(g.subject_type==='user'?'grp.subject_user':'grp.subject_ug')+'</span></td><td class="trunc" title="'+esc(dgName(g.device_group_id))+'">'+esc(dgName(g.device_group_id))+'</td><td>'+esc(permLabels(g.perms))+'</td><td><button type="button" class="linkbtn danger" onclick="delGrant('+g.id+')">'+t('app.delete')+'</button></td></tr>').join('')+TABLE_CLOSE;
+  syncGrantForm();
+}
+function syncGrantForm(){
+  if(!GRP)return;
+  const type=$('grp-subject-type').value;
+  const subjects=type==='user'?(GRP.users||[]):(GRP.user_groups||[]).map(g=>g.name);
+  $('grp-subject').innerHTML='<option value="">'+t('grp.pick_subject')+'</option>'+subjects.map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('');
+  $('grp-to-group').innerHTML='<option value="">'+t('grp.pick_group')+'</option>'+(GRP.device_groups||[]).map(g=>'<option value="'+g.id+'">'+esc(g.name)+'</option>').join('');
+}
+$('grp-subject-type').onchange=syncGrantForm;
+$('grp-strict').onchange=async()=>{
+  const box=$('grp-strict');
+  try{
+    const j=await api('/api/admin/policy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({strict:box.checked})});
+    if(j.ok){ if(GRP)GRP.strict=j.strict; showToast(t('grp.saved'),'ok'); }
+    else{ box.checked=!box.checked; showToast(j.error||t('app.op_failed'),'err'); }
+  }catch(e){ box.checked=!box.checked; if(e.message!=='unauth')showToast(t('app.network_err'),'err'); }
+};
+function openGrpEdit(kind,id){
+  GRP_EDIT={kind:kind,id:id||null};
+  const list=kind==='dg'?(GRP?GRP.device_groups:[]):(GRP?GRP.user_groups:[]);
+  const cur=id?list.find(g=>g.id===id):null;
+  $('grp-edit-title').textContent=id?t('grp.rename'):(kind==='dg'?t('grp.new_dg'):t('grp.new_ug'));
+  $('grp-edit-name').value=cur?cur.name:'';
+  $('grp-edit-note').value=cur?(cur.note||''):'';
+  $('grp-edit-err').textContent='';
+  $('grp-edit-dialog').showModal();
+  $('grp-edit-name').focus();
+  if(cur)$('grp-edit-name').select();
+}
+$('grp-new-dg').onclick=()=>openGrpEdit('dg',null);
+$('grp-new-ug').onclick=()=>openGrpEdit('ug',null);
+$('grp-edit-cancel').onclick=()=>$('grp-edit-dialog').close();
+$('grp-edit-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!GRP_EDIT)return;
+  const btn=$('grp-edit-save'); if(btn.disabled)return; btn.disabled=true;
+  const base=GRP_EDIT.kind==='dg'?'/api/admin/device-groups':'/api/admin/user-groups';
+  const url=GRP_EDIT.id?base+'/'+GRP_EDIT.id:base;
+  try{
+    const j=await api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('grp-edit-name').value.trim(),note:$('grp-edit-note').value.trim()})});
+    if(j.ok){ $('grp-edit-dialog').close(); showToast(t('grp.saved'),'ok'); loadGroups(); }
+    else $('grp-edit-err').textContent=j.error||t('app.op_failed');
+  }catch(err){ if(err.message!=='unauth')$('grp-edit-err').textContent=t('app.network_err'); }
+  btn.disabled=false;
+});
+async function delDeviceGroup(id){
+  const g=GRP&&GRP.device_groups.find(x=>x.id===id); if(!g)return;
+  if(!await openConfirm(t('grp.del_dg_confirm').replace('{n}',g.name),t('app.delete')))return;
+  const j=await api('/api/admin/device-groups/'+id,{method:'DELETE'}).catch(()=>null);
+  if(j&&j.ok){ showToast(t('grp.saved'),'ok'); loadGroups(); } else showToast((j&&j.error)||t('app.op_failed'),'err');
+}
+async function delUserGroup(id){
+  const g=GRP&&GRP.user_groups.find(x=>x.id===id); if(!g)return;
+  if(!await openConfirm(t('grp.del_ug_confirm').replace('{n}',g.name),t('app.delete')))return;
+  const j=await api('/api/admin/user-groups/'+id,{method:'DELETE'}).catch(()=>null);
+  if(j&&j.ok){ showToast(t('grp.saved'),'ok'); loadGroups(); } else showToast((j&&j.error)||t('app.op_failed'),'err');
+}
+async function addMember(id){
+  const sel=$('grp-member-'+id); if(!sel||!sel.value)return;
+  const j=await api('/api/admin/user-groups/'+id+'/members',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:sel.value,action:'add'})}).catch(()=>null);
+  if(j&&j.ok)loadGroups(); else showToast((j&&j.error)||t('app.op_failed'),'err');
+}
+async function removeMember(id,username){
+  const j=await api('/api/admin/user-groups/'+id+'/members',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:username,action:'remove'})}).catch(()=>null);
+  if(j&&j.ok)loadGroups(); else showToast((j&&j.error)||t('app.op_failed'),'err');
+}
+$('grp-add-grant').onclick=async()=>{
+  let perms=0;
+  document.querySelectorAll('.grp-perm').forEach(c=>{ if(c.checked)perms|=parseInt(c.value,10); });
+  if(!perms){ showToast(t('grp.need_perm'),'err'); return; }
+  const subject=$('grp-subject').value, gid=parseInt($('grp-to-group').value,10);
+  if(!subject||!gid){ showToast(t('app.op_failed'),'err'); return; }
+  const j=await api('/api/admin/grants',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject_type:$('grp-subject-type').value,subject:subject,device_group_id:gid,perms:perms})}).catch(()=>null);
+  if(j&&j.ok){ showToast(t('grp.saved'),'ok'); loadGroups(); } else showToast((j&&j.error)||t('app.op_failed'),'err');
+};
+async function delGrant(id){
+  if(!await openConfirm(t('grp.del_grant_confirm'),t('app.delete')))return;
+  const j=await api('/api/admin/grants/'+id,{method:'DELETE'}).catch(()=>null);
+  if(j&&j.ok){ showToast(t('grp.saved'),'ok'); loadGroups(); } else showToast((j&&j.error)||t('app.op_failed'),'err');
+}
+// device list group filter + batch move
+function syncDevGroupControls(){
+  const groups=(DEV_CACHE&&DEV_CACHE.device_groups)||[];
+  const f=$('dev-group-filter'),mv=$('dev-move-target');
+  if(f){
+    const cur=DEV_GROUP_FILTER;
+    f.innerHTML='<option value="all">'+t('dev.group_all')+'</option><option value="none">'+t('dev.ungrouped')+'</option>'+groups.map(g=>'<option value="'+g.id+'">'+esc(g.name)+'</option>').join('');
+    f.value=cur; if(f.value!==cur){DEV_GROUP_FILTER='all';f.value='all';}
+  }
+  if(mv){
+    const cur=mv.value;
+    mv.innerHTML='<option value="">'+t('dev.ungrouped')+'</option>'+groups.map(g=>'<option value="'+g.id+'">'+esc(g.name)+'</option>').join('');
+    mv.value=cur;
+  }
+  syncDevBatch();
+}
+function syncDevBatch(){
+  const bar=$('dev-batch'); if(!bar)return;
+  bar.hidden=DEV_SELECTED.size===0;
+  $('dev-selected').textContent=t('dev.selected').replace('{n}',DEV_SELECTED.size);
+}
+$('dev-group-filter').onchange=()=>{DEV_GROUP_FILTER=$('dev-group-filter').value;renderDevices();};
+$('dev-move-btn').onclick=async()=>{
+  const devices=[...DEV_SELECTED].map(k=>{const p=k.split('|');return {device_id:p[0],uuid:p.slice(1).join('|')};});
+  if(!devices.length)return;
+  const gid=$('dev-move-target').value;
+  const j=await api('/api/admin/devices/group',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({devices:devices,group_id:gid?parseInt(gid,10):null})}).catch(()=>null);
+  if(j&&j.ok){ DEV_SELECTED.clear(); showToast(t('grp.saved'),'ok'); loadDevices(); }
+  else showToast((j&&j.error)||t('app.op_failed'),'err');
+};
 $('profilemenu').onclick=()=>{location.hash='#/profile';};
 $('logout').onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'});}catch(e){} location.href='/console/login';};
 $('pwd-submit').onclick=async()=>{
