@@ -16,7 +16,11 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 
 - **Account system**: registration / login (the first registered account becomes admin); console login protected by an image captcha; the official client signs in with the same account, and devices are auto-bound to their owner account
 - **Web console** (default port 21114): user management, device list, server settings, API key management; device and user lists are scoped per account — regular users only see their own
-- **Generate client**: one-click generation of an official client with the server address and key pre-bound (server settings hidden in the client UI by default); each generation yields a tokenized download link, and deleting the generation record invalidates the link; any signed-in user can generate for themselves
+- **Device groups** (device-group and user-group management; grants are scoped per connection type and enforced server-side; open mode by default, strict mode optional)
+
+![Device groups](docs/images/console-groups-en.png)
+
+**Generate client**: one-click generation of an official client with the server address and key pre-bound (server settings hidden in the client UI by default); each generation yields a tokenized download link, and deleting the generation record invalidates the link; any signed-in user can generate for themselves
 - **Manual config card + config QR code**: the console shows the ID server / relay server / API server / key directly, so existing official clients can join by filling in the four values; the Android client imports the config by scanning the QR code
 - **One-click copy config**: generates a config string in the same format as the official Pro console's — paste it into the official client to import
 - **Audit logs**: connection audit, file-transfer audit and alarm audit, all exportable to CSV under the current filter; an in-progress session can be force-disconnected from the console
@@ -26,6 +30,7 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 - **Security hardening**: brute-force lockout on login (locks the public IP the client connected from first, falling back to the account when no public IP is available; IP lock and account lock can be toggled independently), an open-registration switch, separate listeners for the management plane and client endpoints (`--console-listen`), optional HTTPS (`--tls-cert` / `--tls-key`)
 - **Heartbeat strategy push**: pushes "hide server settings" to clients, optionally "allow remote config modification"
 - **Require-login switch**: when on, clients that have not logged in cannot establish connections; server-side validation errors deny by default, and tokens of disabled accounts stop working
+- **Device groups and authorization policy**: group devices and grant access to users or user groups per connection type (remote control, file transfer, port forwarding, terminal, camera), enforced server-side; open mode by default leaves existing connections unaffected, with an optional strict mode
 - **Geo-nearest multi-relay selection**: optional MaxMind city-level GeoIP database (`geoip-city.mmdb`); picks the nearest relay by the summed geographic distance to both peers, falling back to the official round-robin when the database is missing or coordinates cannot be resolved
 - **Relay node management**: a resident agent (relay-agent) runs on each relay host; the console generates a one-time registration link to enroll it; the server pushes the keypair and config (port, speed limits, restart) over encrypted channels; nodes self-report their public IP, the console shows node details, and a node can be added to or removed from the relay rotation list manually — effective immediately, no restart needed
 - **Main-deployment relay key validation**: the main deployment's hbbr runs with `-k -`, so clients with a mismatched key are refused on relay
