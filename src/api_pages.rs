@@ -465,6 +465,12 @@ const I18N={zh:{
 'auth.has_account':'已有账号？','auth.network_err':'网络错误，请检查连接后重试',
 'auth.login_page_title':'登录 - VantDesk 服务控制台','auth.register_page_title':'注册 - VantDesk 服务控制台',
 'auth.oidc_title':'登录 RustDesk','auth.oidc_desc':'使用你的账号登录，登录后请返回 RustDesk 客户端。','auth.oidc_device':'设备',
+'auth.sso_btn':'使用 SSO 登录','usr.source':'来源','usr.src_local':'本地','usr.src_oidc':'OIDC','usr.src_ldap':'LDAP',
+'sso.title':'SSO 登录','sso.oidc':'OIDC','sso.ldap':'LDAP / AD','sso.enabled':'启用','sso.auto_create':'首次登录自动建号',
+'sso.issuer':'Issuer 地址','sso.client_id':'Client ID','sso.client_secret':'Client Secret','sso.secret_set':'已设置，留空不改',
+'sso.scopes':'Scopes','sso.username_claim':'用户名字段','sso.admin_claim':'管理员组字段','sso.admin_value':'管理员组值',
+'sso.callback':'回调地址','sso.host':'服务器地址','sso.port':'端口','sso.encryption':'加密方式','sso.enc_none':'明文','sso.enc_starttls':'StartTLS','sso.enc_ldaps':'LDAPS',
+'sso.bind_dn':'绑定 DN','sso.bind_password':'绑定密码','sso.base_dn':'用户 Base DN','sso.filter':'用户过滤器','sso.username_attr':'用户名字段','sso.group_attr':'组字段','sso.admin_group':'管理员组 DN','sso.group_map':'AD 组映射（一行一条：组DN = 用户组名）',
 'auth.oidc_ok_title':'登录成功','auth.oidc_ok_desc':'请返回 RustDesk 客户端，登录状态会自动完成。可以关闭此页面。',
 'pwd.title':'修改密码','pwd.old':'旧密码','pwd.new':'新密码','pwd.confirm':'确认新密码',
 'pwd.old_ph':'当前使用的密码','pwd.new_ph':'请输入新密码','pwd.confirm_ph':'再次输入新密码',
@@ -677,6 +683,12 @@ const I18N={zh:{
 'auth.has_account':'Already have an account? ','auth.network_err':'Network error. Check your connection and retry.',
 'auth.login_page_title':'Sign in - VantDesk Server Console','auth.register_page_title':'Register - VantDesk Server Console',
 'auth.oidc_title':'Sign in to RustDesk','auth.oidc_desc':'Sign in with your account, then return to the RustDesk client.','auth.oidc_device':'Device',
+'auth.sso_btn':'Sign in with SSO','usr.source':'Source','usr.src_local':'Local','usr.src_oidc':'OIDC','usr.src_ldap':'LDAP',
+'sso.title':'SSO sign-in','sso.oidc':'OIDC','sso.ldap':'LDAP / AD','sso.enabled':'Enabled','sso.auto_create':'Auto-create account on first sign-in',
+'sso.issuer':'Issuer URL','sso.client_id':'Client ID','sso.client_secret':'Client secret','sso.secret_set':'Set; leave blank to keep',
+'sso.scopes':'Scopes','sso.username_claim':'Username claim','sso.admin_claim':'Admin group claim','sso.admin_value':'Admin group value',
+'sso.callback':'Redirect URI','sso.host':'Server host','sso.port':'Port','sso.encryption':'Encryption','sso.enc_none':'Plain','sso.enc_starttls':'StartTLS','sso.enc_ldaps':'LDAPS',
+'sso.bind_dn':'Bind DN','sso.bind_password':'Bind password','sso.base_dn':'User base DN','sso.filter':'User filter','sso.username_attr':'Username attribute','sso.group_attr':'Group attribute','sso.admin_group':'Admin group DN','sso.group_map':'AD group mapping (one per line: groupDN = user group)',
 'auth.oidc_ok_title':'Signed in','auth.oidc_ok_desc':'Return to the RustDesk client; the sign-in will complete automatically. You can close this page.',
 'pwd.title':'Change Password','pwd.old':'Current password','pwd.new':'New password','pwd.confirm':'Confirm new password',
 'pwd.old_ph':'Your current password','pwd.new_ph':'Enter the new password','pwd.confirm_ph':'Enter the new password again',
@@ -906,6 +918,7 @@ pub fn login_page() -> String {
 <p class="muted"><button type="button" id="capmode" class="linkbtn">看不清？改用文字题</button></p>
 <div id="mfa-step" style="display:none"><label data-i18n="mfa.code">验证码</label><input id="mfa-code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位验证码或恢复码" data-i18n-ph="mfa.code_ph"></div>
 <button id="btn" style="width:100%" data-i18n="auth.signin">登录</button>
+<p id="sso-row" style="display:none"><a href="/sso/login?kind=web"><button type="button" class="ghost" style="width:100%" data-i18n="auth.sso_btn">使用 SSO 登录</button></a></p>
 <p class="muted"><span data-i18n="auth.no_account">没有账号？</span><a href="/console/register" data-i18n="auth.signup">注册</a><span data-i18n="auth.first_admin">（首个注册用户自动成为管理员）</span></p>
 </div></div>
 <script>
@@ -941,6 +954,7 @@ u.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 p.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 c.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 applyI18n();syncCapMode();
+fetch('/api/auth/sso/status').then(r=>r.json()).then(j=>{if(j.oidc_enabled)document.getElementById('sso-row').style.display='';}).catch(()=>{});
 </script>"#,
     )
 }
@@ -1020,6 +1034,7 @@ pub fn oidc_login_page(code: &str, err: &str, device_id: &str) -> String {
 <p class="muted"><button type="button" id="capmode" class="linkbtn">看不清？改用文字题</button></p>
 <button style="width:100%" data-i18n="auth.signin">登录</button>
 </form>
+<p id="sso-row" style="display:none"><a href="/sso/login?kind=client&code={code}"><button type="button" class="ghost" style="width:100%" data-i18n="auth.sso_btn">使用 SSO 登录</button></a></p>
 </div></div>"#
     );
     body.push_str(
@@ -1035,12 +1050,17 @@ function syncCapMode(){document.getElementById('c').placeholder=textMode?t('auth
 window.__onLangChange=syncCapMode;
 document.getElementById('capmode').onclick=e=>{e.preventDefault();textMode=!textMode;document.getElementById('c').value='';syncCapMode();refreshCap();};
 applyI18n();syncCapMode();
+fetch('/api/auth/sso/status').then(r=>r.json()).then(j=>{if(j.oidc_enabled)document.getElementById('sso-row').style.display='';}).catch(()=>{});
 </script>"#,
     );
     page("登录 RustDesk", &body)
 }
 
 pub fn oidc_mfa_page(pending: &str, err: &str) -> String {
+    oidc_mfa_page_action(pending, err, "/oidc/mfa")
+}
+
+pub fn oidc_mfa_page_action(pending: &str, err: &str, action: &str) -> String {
     let pending = esc_html(pending);
     let err_html = if err.is_empty() {
         String::new()
@@ -1052,7 +1072,7 @@ pub fn oidc_mfa_page(pending: &str, err: &str) -> String {
         &format!(
             r#"<div class="center"><div class="langrow"><button type="button" class="langbtn ghost" data-lang="zh">中文</button><button type="button" class="langbtn ghost" data-lang="en">English</button></div><div class="card"><h1 data-i18n="auth.oidc_title">登录 RustDesk</h1>
 {err_html}
-<form method="post" action="/oidc/mfa">
+<form method="post" action="{action}">
 <input type="hidden" name="pending" value="{pending}">
 <label class="req" data-i18n="mfa.code">验证码</label><input name="code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位验证码或恢复码" data-i18n-ph="mfa.code_ph" required autofocus>
 <button style="width:100%" data-i18n="auth.signin">登录</button>
@@ -2633,7 +2653,7 @@ var qrcode = function() {
 <button data-s="settings" class="adminonly" title="服务器设置" data-i18n-title="nav.settings"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M11.8 4.2l-1.4 1.4M5.6 10.4l-1.4 1.4"/></svg></span><span class="nav-label" data-i18n="nav.settings">服务器设置</span></button>
 <button data-s="tokens" title="API key" data-i18n-title="nav.tokens"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="8" r="3"/><path d="M8.5 8H14M11.5 8v2.5M14 8v1.8"/></svg></span><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.2</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2894,6 +2914,33 @@ var qrcode = function() {
 <div><label data-i18n="lset.window">失败计数窗口（秒）</label><input id="set-lock-window" type="number" min="60" max="86400"></div>
 <div><label data-i18n="lset.retention">操作日志保留天数（0 = 不自动清理）</label><input id="set-oplog-ret" type="number" min="0" max="3650"></div>
 </div>
+
+<h2 style="margin-top:20px" data-i18n="sso.title">SSO 登录</h2>
+<h3 data-i18n="sso.oidc">OIDC</h3>
+<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-oidc-en"> <span data-i18n="sso.enabled">启用</span></label>
+<label class="switch-row"><input type="checkbox" id="set-oidc-auto"> <span data-i18n="sso.auto_create">首次登录自动建号</span></label></div>
+<div class="field-row set-row"><label for="set-oidc-issuer" data-i18n="sso.issuer">Issuer 地址</label><input class="mono" id="set-oidc-issuer" placeholder="https://idp.example.com/realms/main"></div>
+<div class="field-row set-row"><label for="set-oidc-cid" data-i18n="sso.client_id">Client ID</label><input class="mono" id="set-oidc-cid"></div>
+<div class="field-row set-row"><label for="set-oidc-secret" data-i18n="sso.client_secret">Client Secret</label><input class="mono" id="set-oidc-secret" type="password" autocomplete="new-password"></div>
+<div class="field-row set-row"><label for="set-oidc-scopes" data-i18n="sso.scopes">Scopes</label><input class="mono" id="set-oidc-scopes" placeholder="openid profile email"></div>
+<div class="field-row set-row"><label for="set-oidc-uclaim" data-i18n="sso.username_claim">用户名字段</label><input class="mono" id="set-oidc-uclaim" placeholder="preferred_username"></div>
+<div class="field-row set-row"><label for="set-oidc-aclaim" data-i18n="sso.admin_claim">管理员组字段</label><input class="mono" id="set-oidc-aclaim" placeholder="groups"></div>
+<div class="field-row set-row"><label for="set-oidc-avalue" data-i18n="sso.admin_value">管理员组值</label><input class="mono" id="set-oidc-avalue" placeholder="vantdesk-admins"></div>
+<div class="field-row set-row"><label data-i18n="sso.callback">回调地址</label><input class="mono" id="set-oidc-callback" readonly></div>
+<h3 data-i18n="sso.ldap">LDAP / AD</h3>
+<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-ldap-en"> <span data-i18n="sso.enabled">启用</span></label>
+<label class="switch-row"><input type="checkbox" id="set-ldap-auto"> <span data-i18n="sso.auto_create">首次登录自动建号</span></label></div>
+<div class="field-row set-row"><label for="set-ldap-host" data-i18n="sso.host">服务器地址</label><input class="mono" id="set-ldap-host" placeholder="dc.example.com"></div>
+<div class="field-row set-row"><label for="set-ldap-port" data-i18n="sso.port">端口</label><input id="set-ldap-port" type="number" min="1" max="65535"></div>
+<div class="field-row set-row"><label for="set-ldap-enc" data-i18n="sso.encryption">加密方式</label><select id="set-ldap-enc"><option value="starttls" data-i18n="sso.enc_starttls">StartTLS</option><option value="ldaps" data-i18n="sso.enc_ldaps">LDAPS</option><option value="none" data-i18n="sso.enc_none">明文</option></select></div>
+<div class="field-row set-row"><label for="set-ldap-binddn" data-i18n="sso.bind_dn">绑定 DN</label><input class="mono" id="set-ldap-binddn" placeholder="cn=svc,dc=example,dc=com"></div>
+<div class="field-row set-row"><label for="set-ldap-bindpw" data-i18n="sso.bind_password">绑定密码</label><input class="mono" id="set-ldap-bindpw" type="password" autocomplete="new-password"></div>
+<div class="field-row set-row"><label for="set-ldap-base" data-i18n="sso.base_dn">用户 Base DN</label><input class="mono" id="set-ldap-base" placeholder="ou=users,dc=example,dc=com"></div>
+<div class="field-row set-row"><label for="set-ldap-filter" data-i18n="sso.filter">用户过滤器</label><input class="mono" id="set-ldap-filter" placeholder="(|(sAMAccountName={username})(uid={username}))"></div>
+<div class="field-row set-row"><label for="set-ldap-uattr" data-i18n="sso.username_attr">用户名字段</label><input class="mono" id="set-ldap-uattr" placeholder="sAMAccountName"></div>
+<div class="field-row set-row"><label for="set-ldap-gattr" data-i18n="sso.group_attr">组字段</label><input class="mono" id="set-ldap-gattr" placeholder="memberOf"></div>
+<div class="field-row set-row"><label for="set-ldap-adming" data-i18n="sso.admin_group">管理员组 DN</label><input class="mono" id="set-ldap-adming" placeholder="cn=vantdesk-admins,ou=groups,dc=example,dc=com"></div>
+<div class="field-row set-row"><label for="set-ldap-gmap" data-i18n="sso.group_map">AD 组映射（一行一条：组DN = 用户组名）</label><textarea class="mono" id="set-ldap-gmap" rows="3" placeholder="cn=ops,ou=groups,dc=example,dc=com = 运维"></textarea></div>
 <p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="lock-view" data-i18n="lset.view_locked">查看被锁定 IP</button></p></div>
 <div class="card"><h2 data-i18n="set.ports_title">监听端口</h2>
 <p class="ports-badges" id="ports-line" data-i18n="set.ports_loading">读取中…</p></div>
@@ -4137,8 +4184,8 @@ async function loadUsers(){
   let j; try{ j=await api('/api/admin/users'); }catch(e){ if(e.message!=='unauth')loadFail($('user-list'),'loadUsers'); return; }
   if(!j.ok){ loadFail($('user-list'),'loadUsers',j.error); return; }
   USERS=j.users;
-  $('user-list').innerHTML=totalLine(j.users.length)+tableOpen(t('usr.title'),[t('usr.username'),t('usr.role'),t('usr.status'),t('usr.created'),t('usr.actions')],760,'','<colgroup><col style="width:22%"><col style="width:12%"><col style="width:12%"><col style="width:24%"><col style="width:30%"></colgroup>')+
-    j.users.map((u,i)=>`<tr><td class="trunc" title="${esc(u.username)}">${avatarHtml(u.avatar,26)} ${esc(u.username)}</td><td><span class="badge">${u.is_admin?t('usr.admin'):t('usr.regular')}</span></td><td>${u.disabled?'<span class="pill off">'+t('usr.disabled')+'</span>':'<span class="pill on">'+t('usr.active')+'</span>'}</td><td class="trunc" title="${esc(fmtTime(u.created_at))}">${fmtTime(u.created_at)}</td>
+  $('user-list').innerHTML=totalLine(j.users.length)+tableOpen(t('usr.title'),[t('usr.username'),t('usr.role'),t('usr.source'),t('usr.status'),t('usr.created'),t('usr.actions')],820,'','<colgroup><col style="width:20%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:20%"><col style="width:30%"></colgroup>')+
+    j.users.map((u,i)=>`<tr><td class="trunc" title="${esc(u.username)}">${avatarHtml(u.avatar,26)} ${esc(u.username)}</td><td><span class="badge">${u.is_admin?t('usr.admin'):t('usr.regular')}</span></td><td><span class="badge">${t('usr.src_'+(u.source||'local'))}</span></td><td>${u.disabled?'<span class="pill off">'+t('usr.disabled')+'</span>':'<span class="pill on">'+t('usr.active')+'</span>'}</td><td class="trunc" title="${esc(fmtTime(u.created_at))}">${fmtTime(u.created_at)}</td>
     <td><button class="linkbtn" onclick="uact(USERS[${i}].username,'${u.disabled?'enable':'disable'}')">${u.disabled?t('usr.enable'):t('usr.disable')}</button>
     <button class="linkbtn" onclick="uact(USERS[${i}].username,'${u.is_admin?'unadmin':'admin'}')">${u.is_admin?t('usr.unadmin'):t('usr.make_admin')}</button>
     <button class="linkbtn" onclick="upwd(USERS[${i}].username)">${t('usr.reset_pwd')}</button>
@@ -4318,6 +4365,20 @@ async function loadSettings(){
   $('set-lock-ip-secs').value=j.settings.lock_ip_secs||'';
   $('set-lock-acct-secs').value=j.settings.lock_account_secs||'';
   $('set-oplog-ret').value=j.settings.op_log_retention_days||'90';
+  const S=j.settings;
+  $('set-oidc-en').checked=!!S.oidc_enabled; $('set-oidc-auto').checked=S.oidc_auto_create!==false;
+  $('set-oidc-issuer').value=S.oidc_issuer||''; $('set-oidc-cid').value=S.oidc_client_id||'';
+  $('set-oidc-secret').value=''; $('set-oidc-secret').placeholder=S.oidc_client_secret_set?t('sso.secret_set'):'';
+  $('set-oidc-scopes').value=S.oidc_scopes||''; $('set-oidc-uclaim').value=S.oidc_username_claim||'';
+  $('set-oidc-aclaim').value=S.oidc_admin_claim||''; $('set-oidc-avalue').value=S.oidc_admin_value||'';
+  $('set-oidc-callback').value=location.origin+'/sso/callback';
+  $('set-ldap-en').checked=!!S.ldap_enabled; $('set-ldap-auto').checked=S.ldap_auto_create!==false;
+  $('set-ldap-host').value=S.ldap_host||''; $('set-ldap-port').value=S.ldap_port||'389';
+  $('set-ldap-enc').value=S.ldap_encryption||'starttls'; $('set-ldap-binddn').value=S.ldap_bind_dn||'';
+  $('set-ldap-bindpw').value=''; $('set-ldap-bindpw').placeholder=S.ldap_bind_password_set?t('sso.secret_set'):'';
+  $('set-ldap-base').value=S.ldap_base_dn||''; $('set-ldap-filter').value=S.ldap_filter||'';
+  $('set-ldap-uattr').value=S.ldap_username_attr||''; $('set-ldap-gattr').value=S.ldap_group_attr||'';
+  $('set-ldap-adming').value=S.ldap_admin_group||''; $('set-ldap-gmap').value=S.ldap_group_map||'';
   clearSettingsDirty();
   if(j.ports){const badge=(k,v)=>'<span class="port-badge">'+esc(t(k))+' <b class="mono">'+esc(String(v))+'</b></span>';
     let pl=badge('set.port_id',j.ports.rendezvous)+badge('set.port_nat',j.ports.nat_test)+badge('set.port_ws',j.ports.ws_rendezvous)+badge('set.port_relay',j.ports.relay)+badge('set.port_ws',j.ports.ws_relay)+badge('set.port_api',j.ports.api);
@@ -4333,8 +4394,8 @@ async function saveSettings(){
   $('set-ok').textContent=''; $('set-err').textContent='';
   try{
     const numOrUndef=(id)=>{const v=$(id).value.trim();if(v==='')return undefined;const n=parseInt(v,10);return isNaN(n)?undefined:n;};
-    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,hide_server_settings:$('set-hide').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret')})});
-    if(j.ok){$('set-ok').textContent=t('set.saved');clearSettingsDirty();}else{$('set-err').textContent=j.error||t('app.failed');}
+    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,hide_server_settings:$('set-hide').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value})});
+    if(j.ok){$('set-ok').textContent=t('set.saved');clearSettingsDirty();loadSettings();}else{$('set-err').textContent=j.error||t('app.failed');loadSettings();}
   }catch(e){ if(e.message!=='unauth')$('set-err').textContent=t('app.network_err'); }
   btnTop.disabled=false;
 }
@@ -4342,7 +4403,7 @@ $('lock-view').onclick=()=>{location.hash='#/logs';setTimeout(()=>{const c=$('lo
 $('set-save-top').onclick=saveSettings;
 function clearSettingsDirty(){const bar=$('set-savebar');if(bar)bar.classList.remove('dirty');}
 function markSettingsDirty(){const bar=$('set-savebar');if(bar)bar.classList.add('dirty');$('set-ok').textContent='';}
-document.querySelectorAll('#s-settings .card:first-child input, #s-settings .card:first-child select').forEach(el=>{el.addEventListener('change',markSettingsDirty);el.addEventListener('input',markSettingsDirty);});
+document.querySelectorAll('#s-settings .card:first-child input, #s-settings .card:first-child select, #s-settings .card:first-child textarea').forEach(el=>{el.addEventListener('change',markSettingsDirty);el.addEventListener('input',markSettingsDirty);});
 let tplTimer=null, tplLastBytes=0, tplLastTime=0, tplSpeed=0;
 function fmtMB(n){return (n/1048576).toFixed(2)+' MB';}
 function fmtSpeed(bps){return bps>=1048576?(bps/1048576).toFixed(2)+' MB/s':(bps/1024).toFixed(0)+' KB/s';}

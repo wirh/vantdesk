@@ -92,7 +92,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.1";
+const PRO_VERSION: &str = "1.0.2";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -801,6 +801,21 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
             }
         }
     }
+    // v1.0.2: SSO (OIDC + LDAP/AD). users.source records where the
+    // account came from ('local' default, 'oidc', 'ldap'); sso_states
+    // holds one-shot OIDC authorization-flow state (state/nonce/PKCE
+    // verifier, 10-minute TTL, consumed on callback).
+    for s in [
+        "alter table users add column source text not null default 'local'",
+        "create table if not exists sso_states(state text primary key, nonce text not null, verifier text not null, kind text not null, oidc_code text not null default '', created_at integer not null)",
+    ] {
+        if let Err(e) = sqlx::query(s).execute(&pool).await {
+            let msg = e.to_string();
+            if !msg.contains("duplicate column name") {
+                return Err(msg);
+            }
+        }
+    }
     for s in [
         "create table if not exists mfa_recovery(username text not null, code_hash text not null, used_at integer not null default 0)",
         "create table if not exists mfa_pending(token_hash text primary key, username text not null, kind text not null, oidc_code text not null default '', expires_at integer not null)",
@@ -1252,8 +1267,9 @@ async fn oidc_login_post(
         ))
         .into_response();
     }
-    match verify_user(&st.pool, &f.username, &f.password).await {
-        Ok(Some(_)) => {
+    match verify_user_or_ldap(&st, &f.username, &f.password).await {
+        Ok(Some(user)) => {
+            let f = OidcLoginForm { username: user.username.clone(), ..f };
             if mfa_row(&st, &f.username).await.enabled {
                 let pending = mfa_new_pending(&st, &f.username, "oidc", &f.code).await;
                 return Html(api_pages::oidc_mfa_page(&pending, "")).into_response();
@@ -1369,8 +1385,9 @@ async fn password_login(
             (remain + 59) / 60
         ));
     }
-    match verify_user(&st.pool, &username, &password).await {
+    match verify_user_or_ldap(&st, &username, &password).await {
         Ok(Some(user)) => {
+            let username = user.username.clone();
             // The client password login has no second-step protocol:
             // MFA accounts sign in through the OIDC browser login.
             if mfa_row(&st, &username).await.enabled {
@@ -2928,6 +2945,476 @@ async fn oidc_mfa_post(
     Html(api_pages::oidc_success_page()).into_response()
 }
 
+// ------------------------------ SSO (OIDC + LDAP/AD) ------------------------------
+// v1.0.2. Both providers are off by default and configured in server
+// settings; secrets live in the settings table and are only ever
+// returned masked. Local accounts always keep working: LDAP is only
+// consulted after local verification fails, and the first (bootstrap)
+// admin is never demoted by an SSO sync.
+
+async fn oidc_cfg(st: &ApiState) -> crate::sso_oidc::OidcConfig {
+    crate::sso_oidc::OidcConfig {
+        enabled: get_setting(&st.pool, "oidc_enabled").await == "1",
+        issuer: get_setting(&st.pool, "oidc_issuer").await,
+        client_id: get_setting(&st.pool, "oidc_client_id").await,
+        client_secret: get_setting(&st.pool, "oidc_client_secret").await,
+        scopes: get_setting(&st.pool, "oidc_scopes").await,
+        username_claim: get_setting(&st.pool, "oidc_username_claim").await,
+        admin_claim: get_setting(&st.pool, "oidc_admin_claim").await,
+        admin_value: get_setting(&st.pool, "oidc_admin_value").await,
+        auto_create: get_setting(&st.pool, "oidc_auto_create").await != "0",
+    }
+}
+
+async fn ldap_cfg(st: &ApiState) -> crate::sso_ldap::LdapConfig {
+    let port: u16 = get_setting(&st.pool, "ldap_port")
+        .await
+        .parse()
+        .unwrap_or(389);
+    crate::sso_ldap::LdapConfig {
+        enabled: get_setting(&st.pool, "ldap_enabled").await == "1",
+        host: get_setting(&st.pool, "ldap_host").await,
+        port,
+        encryption: get_setting(&st.pool, "ldap_encryption").await,
+        bind_dn: get_setting(&st.pool, "ldap_bind_dn").await,
+        bind_password: get_setting(&st.pool, "ldap_bind_password").await,
+        base_dn: get_setting(&st.pool, "ldap_base_dn").await,
+        filter_template: get_setting(&st.pool, "ldap_filter").await,
+        username_attr: get_setting(&st.pool, "ldap_username_attr").await,
+        group_attr: get_setting(&st.pool, "ldap_group_attr").await,
+        admin_group_dn: get_setting(&st.pool, "ldap_admin_group").await,
+        auto_create: get_setting(&st.pool, "ldap_auto_create").await != "0",
+    }
+}
+
+/// Provision or sync an SSO-authenticated user. Existing accounts keep
+/// their local password; admin status syncs only for accounts whose
+/// source matches this provider, and the first account ever created
+/// (bootstrap admin) is never demoted. `mapped_groups` (LDAP) syncs
+/// user-group membership for the mapping target groups only.
+async fn sso_provision(
+    st: &ApiState,
+    username: &str,
+    source: &str,
+    is_admin: bool,
+    auto_create: bool,
+    mapped_groups: Option<Vec<String>>,
+    mapping_targets: &[String],
+) -> Result<AuthUser, String> {
+    let row = sqlx::query("select id, is_admin, disabled, source from users where username=?")
+        .bind(username)
+        .fetch_optional(&st.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    let (uid, cur_admin, user_source) = match row {
+        Some(r) => {
+            let disabled: i64 = r.try_get("disabled").unwrap_or(0);
+            if disabled != 0 {
+                return Err("账号已被禁用".into());
+            }
+            (
+                r.try_get::<i64, _>("id").unwrap_or(0),
+                r.try_get::<i64, _>("is_admin").unwrap_or(0) != 0,
+                r.try_get::<String, _>("source").unwrap_or_default(),
+            )
+        }
+        None => {
+            if !auto_create {
+                return Err("账号不存在，请联系管理员开通".into());
+            }
+            if username.is_empty() || username.len() > 64 {
+                return Err("SSO 返回的用户名无效".into());
+            }
+            // Random local password: SSO accounts cannot password-login
+            // until an admin resets it.
+            let hash = bcrypt::hash(rand_hex(24), 10).map_err(|e| e.to_string())?;
+            let count: i64 = sqlx::query("select count(*) as c from users")
+                .fetch_one(&st.pool)
+                .await
+                .map_err(|e| e.to_string())?
+                .try_get("c")
+                .map_err(|e| e.to_string())?;
+            sqlx::query(
+                "insert into users(username, password_hash, is_admin, created_at, avatar, source) values(?, ?, ?, ?, ?, ?)",
+            )
+            .bind(username)
+            .bind(&hash)
+            .bind(if is_admin || count == 0 { 1 } else { 0 })
+            .bind(now())
+            .bind(random_avatar_preset())
+            .bind(source)
+            .execute(&st.pool)
+            .await
+            .map_err(|e| e.to_string())?;
+            let id: i64 = sqlx::query("select id from users where username=?")
+                .bind(username)
+                .fetch_one(&st.pool)
+                .await
+                .map_err(|e| e.to_string())?
+                .try_get("id")
+                .map_err(|e| e.to_string())?;
+            (id, is_admin || count == 0, source.to_string())
+        }
+    };
+    // Admin sync: only for accounts owned by this provider; never
+    // demote the bootstrap account (smallest id).
+    let mut admin = cur_admin;
+    if user_source == source {
+        let first_id: i64 = sqlx::query("select coalesce(min(id),0) as m from users")
+            .fetch_one(&st.pool)
+            .await
+            .ok()
+            .and_then(|r| r.try_get("m").ok())
+            .unwrap_or(0);
+        let want = is_admin || uid == first_id;
+        if want != cur_admin {
+            let _ = sqlx::query("update users set is_admin=? where username=?")
+                .bind(if want { 1 } else { 0 })
+                .bind(username)
+                .execute(&st.pool)
+                .await;
+            admin = want;
+        }
+    }
+    // LDAP group sync: membership in mapping-target groups mirrors the
+    // directory; other groups are untouched.
+    if let Some(groups) = mapped_groups {
+        for target in mapping_targets {
+            let _ = sqlx::query(
+                "insert or ignore into user_groups(name, note, created_at) values(?, '', ?)",
+            )
+            .bind(target)
+            .bind(now())
+            .execute(&st.pool)
+            .await;
+            let gid: Option<i64> = sqlx::query("select id from user_groups where name=?")
+                .bind(target)
+                .fetch_optional(&st.pool)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|r| r.try_get("id").ok());
+            if let Some(gid) = gid {
+                if groups.iter().any(|g| g == target) {
+                    let _ = sqlx::query(
+                        "insert or ignore into user_group_members(group_id, username) values(?, ?)",
+                    )
+                    .bind(gid)
+                    .bind(username)
+                    .execute(&st.pool)
+                    .await;
+                } else {
+                    let _ = sqlx::query(
+                        "delete from user_group_members where group_id=? and username=?",
+                    )
+                    .bind(gid)
+                    .bind(username)
+                    .execute(&st.pool)
+                    .await;
+                }
+            }
+        }
+    }
+    Ok(AuthUser {
+        username: username.to_string(),
+        is_admin: admin,
+    })
+}
+
+/// Local password check first; on failure, LDAP bind when enabled.
+/// LDAP errors collapse to bad-credentials so callers keep one
+/// failure path (AuthGuard counting, no account enumeration).
+async fn verify_user_or_ldap(
+    st: &ApiState,
+    username: &str,
+    password: &str,
+) -> Result<Option<AuthUser>, String> {
+    match verify_user(&st.pool, username, password).await? {
+        Some(u) => return Ok(Some(u)),
+        None => {}
+    }
+    let cfg = ldap_cfg(st).await;
+    if !cfg.enabled || cfg.host.is_empty() {
+        return Ok(None);
+    }
+    let identity = match crate::sso_ldap::authenticate(&cfg, username, password).await {
+        Ok(Some(id)) => id,
+        Ok(None) => return Ok(None),
+        Err(e) => {
+            log::warn!("[auth] ldap error user={} {e}", log_safe(username));
+            return Ok(None);
+        }
+    };
+    let mappings_text = get_setting(&st.pool, "ldap_group_map").await;
+    let mappings = crate::sso_ldap::parse_group_mappings(&mappings_text);
+    let targets: Vec<String> = mappings.iter().map(|(_, g)| g.clone()).collect();
+    let mapped = crate::sso_ldap::mapped_user_groups(&mappings, &identity.groups);
+    match sso_provision(
+        st,
+        &identity.username,
+        "ldap",
+        identity.is_admin,
+        cfg.auto_create,
+        Some(mapped),
+        &targets,
+    )
+    .await
+    {
+        Ok(u) => Ok(Some(u)),
+        Err(e) => Err(e),
+    }
+}
+
+/// Public base URL for the OIDC redirect URI: the configured API URL
+/// override wins, then the public host, then the request Host header.
+async fn sso_base_url(st: &ApiState, headers: &HeaderMap) -> String {
+    let over = get_setting(&st.pool, "api_url_override").await;
+    if !over.trim().is_empty() {
+        return over.trim().trim_end_matches('/').to_string();
+    }
+    let host = get_setting(&st.pool, "public_host").await;
+    if !host.trim().is_empty() {
+        return format!("http://{}:21114", host.trim());
+    }
+    let h = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("127.0.0.1:21114");
+    format!("http://{h}")
+}
+
+async fn sso_status(Extension(st): Extension<Arc<ApiState>>) -> Response {
+    let cfg = oidc_cfg(&st).await;
+    jresp(
+        StatusCode::OK,
+        json!({ "ok": true, "oidc_enabled": cfg.enabled && !cfg.issuer.is_empty() }),
+    )
+}
+
+/// Start the OIDC authorization-code flow. kind=web lands in the
+/// console; kind=client completes an oidc_codes browser login.
+async fn sso_login(
+    Extension(st): Extension<Arc<ApiState>>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let cfg = oidc_cfg(&st).await;
+    if !cfg.enabled || cfg.issuer.is_empty() || cfg.client_id.is_empty() {
+        return err_resp(StatusCode::BAD_REQUEST, "SSO 未启用");
+    }
+    let kind = if q.get("kind").map(|s| s.as_str()) == Some("client") {
+        "client"
+    } else {
+        "web"
+    };
+    let oidc_code = q.get("code").cloned().unwrap_or_default();
+    if kind == "client" && oidc_code_row(&st, &oidc_code).await.is_none() {
+        return Html(api_pages::oidc_login_page(
+            &oidc_code,
+            "登录链接已失效，请回客户端重试",
+            "",
+        ))
+        .into_response();
+    }
+    let state = rand_hex(24);
+    let nonce = rand_hex(24);
+    let (verifier, challenge) = crate::sso_oidc::pkce_pair();
+    let _ = sqlx::query("delete from sso_states where created_at<?")
+        .bind(now() - 600)
+        .execute(&st.pool)
+        .await;
+    if let Err(e) = sqlx::query(
+        "insert into sso_states(state, nonce, verifier, kind, oidc_code, created_at) values(?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&state)
+    .bind(&nonce)
+    .bind(&verifier)
+    .bind(kind)
+    .bind(&oidc_code)
+    .bind(now())
+    .execute(&st.pool)
+    .await
+    {
+        return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    let issuer = cfg.issuer.clone();
+    let ep = match tokio::task::spawn_blocking(move || {
+        crate::sso_oidc::discover_blocking(&issuer)
+    })
+    .await
+    {
+        Ok(Ok(ep)) => ep,
+        Ok(Err(e)) => return err_resp(StatusCode::BAD_GATEWAY, &e),
+        Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let redirect_uri = format!("{}/sso/callback", sso_base_url(&st, &headers).await);
+    let url = crate::sso_oidc::authorize_url(&cfg, &ep, &redirect_uri, &state, &nonce, &challenge);
+    let mut h = HeaderMap::new();
+    match url.parse::<header::HeaderValue>() {
+        Ok(v) => {
+            h.insert(header::LOCATION, v);
+            (StatusCode::FOUND, h).into_response()
+        }
+        Err(_) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, "SSO 跳转地址无效"),
+    }
+}
+
+async fn sso_callback(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let ip = addr.ip().to_string();
+    let state = q.get("state").cloned().unwrap_or_default();
+    let code = q.get("code").cloned().unwrap_or_default();
+    // One-shot state consumption with TTL.
+    let row = sqlx::query(
+        "delete from sso_states where state=? and created_at>? returning nonce, verifier, kind, oidc_code",
+    )
+    .bind(&state)
+    .bind(now() - 600)
+    .fetch_optional(&st.pool)
+    .await;
+    let (nonce, verifier, kind, oidc_code) = match row {
+        Ok(Some(r)) => (
+            r.try_get::<String, _>("nonce").unwrap_or_default(),
+            r.try_get::<String, _>("verifier").unwrap_or_default(),
+            r.try_get::<String, _>("kind").unwrap_or_default(),
+            r.try_get::<String, _>("oidc_code").unwrap_or_default(),
+        ),
+        _ => {
+            guard_fail(&st, "sso", &ip, "sso").await;
+            auth_log("login-fail", "sso", "sso", &ip, "reason=bad-state");
+            return err_resp(StatusCode::BAD_REQUEST, "SSO 登录已失效，请重试");
+        }
+    };
+    if code.is_empty() {
+        guard_fail(&st, "sso", &ip, "sso").await;
+        auth_log("login-fail", "sso", "sso", &ip, "reason=no-code");
+        return err_resp(StatusCode::BAD_REQUEST, "SSO 登录失败");
+    }
+    let cfg = oidc_cfg(&st).await;
+    let redirect_uri = format!("{}/sso/callback", sso_base_url(&st, &headers).await);
+    let cfg2 = cfg.clone();
+    let identity = tokio::task::spawn_blocking(move || {
+        let ep = crate::sso_oidc::discover_blocking(&cfg2.issuer)?;
+        crate::sso_oidc::exchange_and_verify_blocking(
+            &cfg2,
+            &ep,
+            &code,
+            &redirect_uri,
+            &verifier,
+            &nonce,
+        )
+    })
+    .await;
+    let identity = match identity {
+        Ok(Ok(id)) => id,
+        Ok(Err(e)) => {
+            guard_fail(&st, "sso", &ip, "sso").await;
+            auth_log("login-fail", "sso", "sso", &ip, "reason=oidc-verify");
+            log_op(&st, "sso", &ip, "login_fail", "sso oidc").await;
+            return err_resp(StatusCode::UNAUTHORIZED, &e);
+        }
+        Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let user = match sso_provision(
+        &st,
+        &identity.username,
+        "oidc",
+        identity.is_admin,
+        cfg.auto_create,
+        None,
+        &[],
+    )
+    .await
+    {
+        Ok(u) => u,
+        Err(e) => {
+            guard_fail(&st, &identity.username, &ip, "sso").await;
+            auth_log("login-fail", "sso", &identity.username, &ip, "reason=provision");
+            return err_resp(StatusCode::FORBIDDEN, &e);
+        }
+    };
+    // Local MFA still applies on top of SSO when the user bound one.
+    if mfa_row(&st, &user.username).await.enabled {
+        let pending_kind = if kind == "client" { "oidc" } else { "sso-web" };
+        let pending = mfa_new_pending(&st, &user.username, pending_kind, &oidc_code).await;
+        return Html(api_pages::oidc_mfa_page_action(&pending, "", if kind == "client" { "/oidc/mfa" } else { "/sso/mfa" })).into_response();
+    }
+    guard_success(&st, &user.username);
+    auth_log("login-ok", "sso", &user.username, &ip, "oidc=1");
+    log_op(&st, &user.username, &ip, "login_ok", "sso oidc").await;
+    if kind == "client" {
+        let _ = sqlx::query("update oidc_codes set username=? where code=?")
+            .bind(&user.username)
+            .bind(&oidc_code)
+            .execute(&st.pool)
+            .await;
+        return Html(api_pages::oidc_success_page()).into_response();
+    }
+    match new_web_session(&st, &user.username).await {
+        Ok(token) => {
+            let mut h = HeaderMap::new();
+            if let Ok(v) = format!("rdp_sid={token}; Path=/; HttpOnly; Max-Age=86400; SameSite=Lax")
+                .parse::<header::HeaderValue>()
+            {
+                h.insert(header::SET_COOKIE, v);
+            }
+            if let Ok(v) = "/console".parse::<header::HeaderValue>() {
+                h.insert(header::LOCATION, v);
+            }
+            (StatusCode::FOUND, h).into_response()
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+/// MFA second step for console SSO logins (pending kind "sso-web").
+async fn sso_mfa_post(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Form(f): Form<OidcMfaForm>,
+) -> Response {
+    let ip = addr.ip().to_string();
+    let (username, kind, _) = match mfa_take_pending(&st, &f.pending).await {
+        Some(p) => p,
+        None => return err_resp(StatusCode::BAD_REQUEST, "登录已超时，请重新登录"),
+    };
+    if kind != "sso-web" {
+        return err_resp(StatusCode::BAD_REQUEST, "登录已超时，请重新登录");
+    }
+    if guard_locked(&st, &username, &ip).await > 0 {
+        return Html(api_pages::oidc_mfa_page_action(&f.pending, "登录尝试过于频繁，已临时锁定，请稍后再试", "/sso/mfa"))
+            .into_response();
+    }
+    if !mfa_verify(&st, &username, &f.code).await {
+        guard_fail(&st, &username, &ip, "sso").await;
+        auth_log("login-fail", "sso", &username, &ip, "reason=mfa");
+        return Html(api_pages::oidc_mfa_page_action(&f.pending, "验证码不正确", "/sso/mfa")).into_response();
+    }
+    mfa_drop_pending(&st, &f.pending).await;
+    guard_success(&st, &username);
+    auth_log("login-ok", "sso", &username, &ip, "oidc=1 mfa=1");
+    log_op(&st, &username, &ip, "login_ok", "sso oidc").await;
+    match new_web_session(&st, &username).await {
+        Ok(token) => {
+            let mut h = HeaderMap::new();
+            if let Ok(v) = format!("rdp_sid={token}; Path=/; HttpOnly; Max-Age=86400; SameSite=Lax")
+                .parse::<header::HeaderValue>()
+            {
+                h.insert(header::SET_COOKIE, v);
+            }
+            if let Ok(v) = "/console".parse::<header::HeaderValue>() {
+                h.insert(header::LOCATION, v);
+            }
+            (StatusCode::FOUND, h).into_response()
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
 // ------------------------------ web auth ------------------------------
 
 #[derive(serde::Deserialize)]
@@ -3021,8 +3508,9 @@ async fn web_login(
             &format!("登录尝试过于频繁，已临时锁定，请约 {} 分钟后再试", (remain + 59) / 60),
         );
     }
-    match verify_user(&st.pool, &username, &password).await {
-        Ok(Some(_)) => {
+    match verify_user_or_ldap(&st, &username, &password).await {
+        Ok(Some(user)) => {
+            let username = user.username.clone();
             if mfa_row(&st, &username).await.enabled {
                 let pending = mfa_new_pending(&st, &username, "web", "").await;
                 return jresp(
@@ -3721,7 +4209,7 @@ async fn admin_users(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
         return forbidden();
     }
     let rows = sqlx::query(
-        "select username, is_admin, disabled, created_at, avatar, totp_enabled from users order by created_at",
+        "select username, is_admin, disabled, created_at, avatar, totp_enabled, source from users order by created_at",
     )
     .fetch_all(&st.pool)
     .await;
@@ -3741,6 +4229,7 @@ async fn admin_users(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
             "created_at": r.try_get::<i64, _>("created_at").unwrap_or(0),
             "avatar": avatar,
             "mfa_enabled": r.try_get::<i64, _>("totp_enabled").unwrap_or(0) != 0,
+            "source": r.try_get::<String, _>("source").unwrap_or_else(|_| "local".to_string()),
         }));
     }
     jresp(StatusCode::OK, json!({ "ok": true, "users": users }))
@@ -6692,6 +7181,34 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
                     let v = get_setting(&st.pool, "op_log_retention_days").await;
                     if v.is_empty() { "90".to_string() } else { v }
                 }),
+                "oidc_enabled": get_setting(&st.pool, "oidc_enabled").await == "1",
+                "oidc_issuer": get_setting(&st.pool, "oidc_issuer").await,
+                "oidc_client_id": get_setting(&st.pool, "oidc_client_id").await,
+                "oidc_client_secret_set": !get_setting(&st.pool, "oidc_client_secret").await.is_empty(),
+                "oidc_scopes": get_setting(&st.pool, "oidc_scopes").await,
+                "oidc_username_claim": get_setting(&st.pool, "oidc_username_claim").await,
+                "oidc_admin_claim": get_setting(&st.pool, "oidc_admin_claim").await,
+                "oidc_admin_value": get_setting(&st.pool, "oidc_admin_value").await,
+                "oidc_auto_create": get_setting(&st.pool, "oidc_auto_create").await != "0",
+                "ldap_enabled": get_setting(&st.pool, "ldap_enabled").await == "1",
+                "ldap_host": get_setting(&st.pool, "ldap_host").await,
+                "ldap_port": ({
+                    let v = get_setting(&st.pool, "ldap_port").await;
+                    if v.is_empty() { "389".to_string() } else { v }
+                }),
+                "ldap_encryption": ({
+                    let v = get_setting(&st.pool, "ldap_encryption").await;
+                    if v.is_empty() { "starttls".to_string() } else { v }
+                }),
+                "ldap_bind_dn": get_setting(&st.pool, "ldap_bind_dn").await,
+                "ldap_bind_password_set": !get_setting(&st.pool, "ldap_bind_password").await.is_empty(),
+                "ldap_base_dn": get_setting(&st.pool, "ldap_base_dn").await,
+                "ldap_filter": get_setting(&st.pool, "ldap_filter").await,
+                "ldap_username_attr": get_setting(&st.pool, "ldap_username_attr").await,
+                "ldap_group_attr": get_setting(&st.pool, "ldap_group_attr").await,
+                "ldap_admin_group": get_setting(&st.pool, "ldap_admin_group").await,
+                "ldap_group_map": get_setting(&st.pool, "ldap_group_map").await,
+                "ldap_auto_create": get_setting(&st.pool, "ldap_auto_create").await != "0",
             },
             "template_ready": tpl_ready,
             "template_version": get_setting(&st.pool, "tpl_version").await,
@@ -6714,6 +7231,34 @@ async fn settings_post(
         return forbidden();
     }
     let v = parse_body(&body);
+    // Issue #23: out-of-range numbers used to be silently skipped
+    // while the page reported success. Validate everything first;
+    // any bad value rejects the whole save and the page refills the
+    // effective values.
+    for (key, lo, hi) in [
+        ("lock_ip_max", 1, 100_000),
+        ("lock_account_max", 1, 1000),
+        ("lock_window_secs", 60, 86_400),
+        ("lock_ip_secs", 60, 43_200),
+        ("lock_account_secs", 60, 43_200),
+        ("op_log_retention_days", 0, 3650),
+        ("ldap_port", 1, 65_535),
+    ] {
+        if let Some(x) = v.get(key) {
+            if x.is_null() {
+                continue;
+            }
+            match x.as_i64() {
+                Some(n) if (lo..=hi).contains(&n) => {}
+                _ => {
+                    return err_resp(
+                        StatusCode::BAD_REQUEST,
+                        &format!("{key} 需为 {lo}–{hi} 的整数，未保存"),
+                    )
+                }
+            }
+        }
+    }
     let host = sfield(&v, "public_host");
     let host = host
         .trim()
@@ -6813,19 +7358,51 @@ async fn settings_post(
         ("lock_ip_secs", 60, 43_200),
         ("lock_account_secs", 60, 43_200),
     ] {
+        let _ = (lo, hi);
         if let Some(n) = v.get(key).and_then(|x| x.as_i64()) {
-            if (lo..=hi).contains(&n) {
-                if let Err(e) = set_setting(&st.pool, key, &n.to_string()).await {
+            if let Err(e) = set_setting(&st.pool, key, &n.to_string()).await {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+        }
+    }
+    if let Some(n) = v.get("op_log_retention_days").and_then(|x| x.as_i64()) {
+        if let Err(e) = set_setting(&st.pool, "op_log_retention_days", &n.to_string()).await {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+        }
+    }
+    // SSO settings: only keys present are touched; empty secret
+    // means "keep the stored one" (secrets are never sent back).
+    for key in [
+        "oidc_issuer", "oidc_client_id", "oidc_scopes", "oidc_username_claim",
+        "oidc_admin_claim", "oidc_admin_value", "ldap_host", "ldap_encryption",
+        "ldap_bind_dn", "ldap_base_dn", "ldap_filter", "ldap_username_attr",
+        "ldap_group_attr", "ldap_admin_group", "ldap_group_map",
+    ] {
+        if let Some(val) = v.get(key).and_then(|x| x.as_str()) {
+            if let Err(e) = set_setting(&st.pool, key, val.trim()).await {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+        }
+    }
+    for key in ["oidc_client_secret", "ldap_bind_password"] {
+        if let Some(val) = v.get(key).and_then(|x| x.as_str()) {
+            if !val.is_empty() {
+                if let Err(e) = set_setting(&st.pool, key, val).await {
                     return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
                 }
             }
         }
     }
-    if let Some(n) = v.get("op_log_retention_days").and_then(|x| x.as_i64()) {
-        if (0..=3650).contains(&n) {
-            if let Err(e) = set_setting(&st.pool, "op_log_retention_days", &n.to_string()).await {
+    for key in ["oidc_enabled", "oidc_auto_create", "ldap_enabled", "ldap_auto_create"] {
+        if let Some(b) = v.get(key).and_then(|x| x.as_bool()) {
+            if let Err(e) = set_setting(&st.pool, key, if b { "1" } else { "0" }).await {
                 return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
             }
+        }
+    }
+    if let Some(n) = v.get("ldap_port").and_then(|x| x.as_i64()) {
+        if let Err(e) = set_setting(&st.pool, "ldap_port", &n.to_string()).await {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
         }
     }
     // Saved lock settings take effect immediately, not at TTL expiry.
@@ -11010,6 +11587,13 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
     r = r.route("/logo.png", get(logo));
     // Console UI font (self-hosted Manrope): same once-only pattern.
     r = r.route("/fonts/manrope.woff2", get(manrope_font));
+    // SSO (OIDC) flow serves both planes: console login and the
+    // client browser login share /sso/login + /sso/callback.
+    r = r
+        .route("/api/auth/sso/status", get(sso_status))
+        .route("/sso/login", get(sso_login))
+        .route("/sso/callback", get(sso_callback))
+        .route("/sso/mfa", post(sso_mfa_post));
     if part != RouterPart::Console {
         // official client endpoints
         r = r
@@ -12040,7 +12624,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 1, 1));
+        assert_eq!(current_pro_version(), (1, 0, 2, 1));
     }
 
     #[test]
@@ -15828,6 +16412,117 @@ mod tests {
                 .map(|r| r.try_get::<String, _>("path").unwrap_or_default())
                 .collect();
             assert_eq!(left, vec!["/new".to_string()]);
+            let _ = std::fs::remove_file(&path);
+        });
+    }
+
+    #[test]
+    fn sso_provision_auto_create_and_admin_sync() {
+        v39_block(async {
+            let (st, path) = v39_test_state("ssoprov").await;
+            create_user(&st.pool, "boss", "boss12345").await.expect("boss");
+            // auto_create off: unknown SSO user rejected
+            assert!(sso_provision(&st, "alice", "oidc", false, false, None, &[])
+                .await
+                .is_err());
+            // auto_create on: created with source, not admin
+            let u = sso_provision(&st, "alice", "oidc", false, true, None, &[])
+                .await
+                .expect("create alice");
+            assert!(!u.is_admin);
+            // admin claim syncs up, then down (same source)
+            let u = sso_provision(&st, "alice", "oidc", true, true, None, &[])
+                .await
+                .expect("promote");
+            assert!(u.is_admin);
+            let u = sso_provision(&st, "alice", "oidc", false, true, None, &[])
+                .await
+                .expect("demote");
+            assert!(!u.is_admin);
+            // local bootstrap admin never demoted by SSO sync, even if
+            // an SSO identity shares the username
+            let u = sso_provision(&st, "boss", "oidc", false, true, None, &[])
+                .await
+                .expect("boss sso");
+            assert!(u.is_admin);
+            // LDAP group sync: membership mirrors mapping targets
+            let targets = vec!["运维".to_string(), "开发".to_string()];
+            sso_provision(
+                &st,
+                "carol",
+                "ldap",
+                false,
+                true,
+                Some(vec!["运维".to_string()]),
+                &targets,
+            )
+            .await
+            .expect("carol");
+            let groups: Vec<String> = sqlx::query(
+                "select g.name as n from user_group_members m join user_groups g on g.id=m.group_id where m.username='carol'",
+            )
+            .fetch_all(&st.pool)
+            .await
+            .expect("groups")
+            .iter()
+            .map(|r| r.try_get::<String, _>("n").unwrap_or_default())
+            .collect();
+            assert_eq!(groups, vec!["运维".to_string()]);
+            sso_provision(&st, "carol", "ldap", false, true, Some(vec![]), &targets)
+                .await
+                .expect("carol sync off");
+            let n: i64 = sqlx::query(
+                "select count(*) as c from user_group_members where username='carol'",
+            )
+            .fetch_one(&st.pool)
+            .await
+            .expect("count")
+            .try_get("c")
+            .expect("c");
+            assert_eq!(n, 0);
+            let _ = std::fs::remove_file(&path);
+        });
+    }
+
+    #[test]
+    fn settings_out_of_range_rejected_issue23() {
+        v39_block(async {
+            let (st, path) = v39_test_state("setrange").await;
+            create_user(&st.pool, "boss", "boss12345").await.expect("boss");
+            let sid = new_web_session(&st, "boss").await.expect("session");
+            let addr: SocketAddr = "127.0.0.1:12345".parse().expect("addr");
+            // lock_window_secs below range: whole save rejected, and
+            // the valid field in the same request is not saved either
+            let resp = settings_post(
+                Extension(st.clone()),
+                ConnectInfo(addr),
+                v39_sid_headers(&sid),
+                json!({"public_host": "rd.example.com", "lock_window_secs": 10}).to_string(),
+            )
+            .await;
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(get_setting(&st.pool, "public_host").await, "");
+            assert_eq!(get_setting(&st.pool, "lock_window_secs").await, "");
+            // in-range saves fine
+            let resp = settings_post(
+                Extension(st.clone()),
+                ConnectInfo(addr),
+                v39_sid_headers(&sid),
+                json!({"lock_window_secs": 600, "ldap_port": 636}).to_string(),
+            )
+            .await;
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(get_setting(&st.pool, "lock_window_secs").await, "600");
+            // ldap_port out of range rejected
+            let resp = settings_post(
+                Extension(st.clone()),
+                ConnectInfo(addr),
+                v39_sid_headers(&sid),
+                json!({"ldap_port": 70000}).to_string(),
+            )
+            .await;
+            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(get_setting(&st.pool, "ldap_port").await, "636");
             let _ = std::fs::remove_file(&path);
         });
     }
