@@ -121,7 +121,7 @@ VantDesk（原 rustdesk-server-pro）是基于官方开源 [rustdesk-server](htt
 1. 主服务器照常部署。
 2. 每台中继机器按「中继部署与更新」一节安装并注册 relay-agent。中继端口必须能从两端客户端连到（默认 21117 TCP，WebSocket 在端口 +2；NAT 后面要做端口转发）；代理连主服务器 API（默认 21114）走出站连接，注册与心跳不受中继机器自身 NAT 影响。
 3. 主服务器 `server.env` 里把各中继地址逗号分隔写进 `RELAY_SERVERS`（公网 IP 或可公网解析的域名，可带端口，默认 21117），改完重启服务端（rdsvc 只在服务启动时读一次 server.env，要重启服务，不只是重启 hbbs）。
-4. 客户端中继字段填公网地址（不带 `https://`，端口默认 21117 可省略），只改中继字段即可；生成客户端已预绑定中继地址。
+4. 客户端中继字段留空，无需逐台填写中继地址：hbbs 会从轮询列表里按两端距离选一台下发（无地理库时轮询）。客户端中继字段只能填一个地址，填了会覆盖服务端分配、固定走该台中继；生成客户端预绑定的是主服务器中继地址，同样会固定走主服务器。
 5. 可选：多中继全球部署时，把 MaxMind 城市库 `geoip-city.mmdb` 放进主服务器目录（或 `RELAY_GEOIP_DB` 指定路径），开启就近选路（见下）；启动日志 `relay geo selection: enabled` 可确认。
 
 详细步骤与注册/心跳协议见 [docs/DEPLOY.md](docs/DEPLOY.md) v36 一节与 [relayagent/README.md](relayagent/README.md)。
