@@ -591,6 +591,9 @@ const I18N={zh:{
 'db.test_ok':'连接成功：','db.migrating':'正在迁移…','db.migrate_ok':'迁移完成，共 {n} 行。重启服务端后切换到 PostgreSQL。',
 'db.rollback_ok':'已切回 SQLite，重启服务端后生效。','db.failed':'失败：',
 'db.env_note':'PostgreSQL 由 DATABASE_URL 环境变量指定。',
+'db.pf_connect':'连接与数据库','db.pf_version':'PostgreSQL 版本','db.pf_permission':'建表与写入权限',
+'db.pf_target_empty':'目标库为空','db.pf_source':'源数据','db.pf_tables':'{t} 张表 · {r} 行',
+'db.pf_checking':'正在预检…','db.pf_pass':'预检通过','db.pf_fail':'预检未通过，未开始迁移',
 
 
 
@@ -820,6 +823,9 @@ const I18N={zh:{
 'db.test_ok':'Connected: ','db.migrating':'Migrating…','db.migrate_ok':'Migration complete, {n} rows. Restart the server to switch to PostgreSQL.',
 'db.rollback_ok':'Switched back to SQLite; restart the server to apply.','db.failed':'Failed: ',
 'db.env_note':'PostgreSQL is set by the DATABASE_URL environment variable.',
+'db.pf_connect':'Connection and database','db.pf_version':'PostgreSQL version','db.pf_permission':'Create/write permission',
+'db.pf_target_empty':'Target database empty','db.pf_source':'Source data','db.pf_tables':'{t} tables · {r} rows',
+'db.pf_checking':'Running preflight…','db.pf_pass':'Preflight passed','db.pf_fail':'Preflight failed; migration not started',
 
 
 
@@ -2976,6 +2982,7 @@ var qrcode = function() {
 <div class="field-row set-row"><label for="db-pass" data-i18n="db.password">密码</label><input class="mono" id="db-pass" type="password" autocomplete="new-password"></div>
 <div class="field-row set-row"><label for="db-ssl" data-i18n="db.sslmode">SSL 模式</label><select id="db-ssl"><option value="prefer" data-i18n="db.ssl_prefer">优先加密</option><option value="require" data-i18n="db.ssl_require">必须加密</option><option value="disable" data-i18n="db.ssl_disable">不加密</option></select></div>
 <p style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0"><button type="button" class="ghost" id="db-test" data-i18n="db.test">测试连接</button><button type="button" id="db-migrate" data-i18n="db.migrate">一键迁移到 PostgreSQL</button></p>
+<div id="db-preflight" style="display:none;margin-top:12px"></div>
 </div>
 <p id="db-rollback-row" style="display:none;margin:12px 0 0"><button type="button" class="danger" id="db-rollback" data-i18n="db.rollback">切回 SQLite</button></p>
 <p class="muted" id="db-env" style="display:none" data-i18n="db.env_note">PostgreSQL 由 DATABASE_URL 环境变量指定。</p>
@@ -4451,20 +4458,37 @@ async function dbPost(path,body){
   const j=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
   return j;
 }
+function renderPreflight(pf){
+  const box=$('db-preflight'); box.style.display='';
+  box.innerHTML=(pf.checks||[]).map(c=>{
+    let detail=c.detail||'';
+    if(c.id==='source'&&c.ok)detail=t('db.pf_tables').replace('{t}',pf.source_tables).replace('{r}',pf.source_rows);
+    return '<div style="display:flex;gap:8px;padding:3px 0;font-size:14px"><span class="'+(c.ok?'ok':'err')+'">'+(c.ok?'✓':'✗')+'</span><span>'+esc(t('db.pf_'+c.id))+'</span>'+(detail?'<span class="mono muted" style="font-size:14px">'+esc(detail)+'</span>':'')+'</div>';
+  }).join('');
+}
+async function runPreflight(){
+  $('db-err').textContent=''; $('db-ok').textContent=t('db.pf_checking');
+  const j=await dbPost('/api/admin/database/test',dbFormBody());
+  if(j.preflight){renderPreflight(j.preflight);
+    if(j.ok)$('db-ok').textContent=t('db.pf_pass'); else{$('db-ok').textContent='';$('db-err').textContent=t('db.pf_fail');}
+    return j.ok;}
+  $('db-ok').textContent=''; $('db-err').textContent=t('db.failed')+(j.error||'');
+  return false;
+}
 $('db-test').onclick=async()=>{
   const btn=$('db-test'); if(btn.disabled)return; btn.disabled=true;
-  $('db-err').textContent=''; $('db-ok').textContent='';
-  try{ const j=await dbPost('/api/admin/database/test',dbFormBody());
-    if(j.ok)$('db-ok').textContent=t('db.test_ok')+(j.version||''); else $('db-err').textContent=t('db.failed')+(j.error||'');
-  }catch(e){ if(e.message!=='unauth')$('db-err').textContent=t('app.network_err'); }
+  try{ await runPreflight(); }
+  catch(e){ if(e.message!=='unauth'){$('db-ok').textContent='';$('db-err').textContent=t('app.network_err');} }
   btn.disabled=false;
 };
 $('db-migrate').onclick=async()=>{
   const btn=$('db-migrate'); if(btn.disabled)return;
-  if(!(await openConfirm(t('db.migrate_confirm'),t('db.migrate'),true)))return;
   btn.disabled=true; $('db-test').disabled=true;
-  $('db-err').textContent=''; $('db-ok').textContent=t('db.migrating');
-  try{ const j=await dbPost('/api/admin/database/migrate',dbFormBody());
+  try{
+    if(!(await runPreflight())){btn.disabled=false;$('db-test').disabled=false;return;}
+    if(!(await openConfirm(t('db.migrate_confirm'),t('db.migrate'),true))){btn.disabled=false;$('db-test').disabled=false;return;}
+    $('db-err').textContent=''; $('db-ok').textContent=t('db.migrating');
+    const j=await dbPost('/api/admin/database/migrate',dbFormBody());
     if(j.ok){$('db-ok').textContent=t('db.migrate_ok').replace('{n}',j.total_rows);loadDatabase();}
     else{$('db-ok').textContent='';$('db-err').textContent=t('db.failed')+(j.error||'');}
   }catch(e){ if(e.message!=='unauth'){$('db-ok').textContent='';$('db-err').textContent=t('app.network_err');} }

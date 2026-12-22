@@ -461,36 +461,245 @@ fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-/// Test a PostgreSQL URL: connect, read the server version, and
-/// prove DDL rights with a temporary table inside a transaction
-/// that is rolled back. Returns the version string.
-pub async fn test_pg(url: &str) -> Result<String, String> {
-    if !is_pg_url(url) {
-        return Err("URL must start with postgres:// or postgresql://".to_owned());
+/// One explicit preflight check, shown in the console before a
+/// migration may start. `id` is a stable key the UI localizes;
+/// `detail` carries the raw evidence (version, database, counts).
+#[derive(Debug, Clone)]
+pub struct PreflightCheck {
+    pub id: &'static str,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Preflight {
+    pub ok: bool,
+    pub checks: Vec<PreflightCheck>,
+    pub source_tables: i64,
+    pub source_rows: i64,
+}
+
+impl Preflight {
+    fn fail(id: &'static str, detail: String) -> Self {
+        Preflight {
+            ok: false,
+            checks: vec![PreflightCheck {
+                id,
+                ok: false,
+                detail,
+            }],
+            source_tables: 0,
+            source_rows: 0,
+        }
     }
-    let pool = PgPoolOptions::new()
+    /// Human-readable reasons for every failed check.
+    pub fn reasons(&self) -> String {
+        self.checks
+            .iter()
+            .filter(|c| !c.ok)
+            .map(|c| format!("{}: {}", c.id, c.detail))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
+/// Source SQLite overview: table names plus total row count.
+async fn source_overview(
+    api_path: &str,
+    peer_path: &str,
+) -> Result<(Vec<String>, i64), String> {
+    let mut names = Vec::new();
+    let mut rows_total: i64 = 0;
+    for (from_peer, path) in [(false, api_path), (true, peer_path)] {
+        if !std::path::Path::new(path).exists() {
+            if from_peer {
+                continue;
+            }
+            return Err(format!("SQLite database not found: {path}"));
+        }
+        let mut opts = SqliteConnectOptions::new().filename(path).read_only(true);
+        opts.log_statements(log::LevelFilter::Off);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await
+            .map_err(|e| format!("cannot open {path}: {e}"))?;
+        let tables = sqlx::query(
+            "select name from sqlite_master where type='table' \
+             and name not like 'sqlite_%' order by name",
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        for t in &tables {
+            let name: String = t.try_get("name").unwrap_or_default();
+            let cnt: i64 = sqlx::query(&format!(
+                "select count(*) as c from {}",
+                quote_ident(&name)
+            ))
+            .fetch_one(&pool)
+            .await
+            .map_err(|e| e.to_string())?
+            .try_get("c")
+            .map_err(|e| e.to_string())?;
+            rows_total += cnt;
+            names.push(name);
+        }
+        pool.close().await;
+    }
+    Ok((names, rows_total))
+}
+
+/// Explicit migration preflight: connection and database, server
+/// version (>= 10, identity columns), create/write permission in
+/// the public schema (probe table in a rolled-back transaction),
+/// target tables empty, and the source SQLite overview. Nothing is
+/// written; the migration only starts when every check passes.
+pub async fn preflight_pg(api_path: &str, peer_path: &str, url: &str) -> Preflight {
+    if !is_pg_url(url) {
+        return Preflight::fail(
+            "connect",
+            "URL must start with postgres:// or postgresql://".to_owned(),
+        );
+    }
+    let pool = match PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(std::time::Duration::from_secs(8))
         .connect(url)
         .await
-        .map_err(|e| format!("connect failed: {e}"))?;
-    let result = async {
-        let row = sqlx::query("select version() as v")
-            .fetch_one(&pool)
-            .await
-            .map_err(|e| e.to_string())?;
-        let version: String = row.try_get("v").map_err(|e| e.to_string())?;
-        let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
-        sqlx::query("create temp table vantdesk_probe(x bigint)")
+    {
+        Ok(p) => p,
+        Err(e) => return Preflight::fail("connect", format!("connect failed: {e}")),
+    };
+    let pf = preflight_inner(api_path, peer_path, &pool).await;
+    pool.close().await;
+    pf
+}
+
+async fn preflight_inner(api_path: &str, peer_path: &str, pg: &sqlx::PgPool) -> Preflight {
+    let mut checks: Vec<PreflightCheck> = Vec::new();
+    let mut push = |id: &'static str, ok: bool, detail: String| {
+        checks.push(PreflightCheck { id, ok, detail });
+    };
+
+    // Connection, database name, version.
+    let meta = sqlx::query(
+        "select current_database() as db, current_user as usr, \
+         current_setting('server_version') as ver, \
+         current_setting('server_version_num')::bigint as ver_num",
+    )
+    .fetch_one(pg)
+    .await;
+    match meta {
+        Ok(row) => {
+            let db: String = row.try_get("db").unwrap_or_default();
+            let usr: String = row.try_get("usr").unwrap_or_default();
+            let ver: String = row.try_get("ver").unwrap_or_default();
+            let ver_num: i64 = row.try_get("ver_num").unwrap_or(0);
+            push("connect", true, format!("{db} · {usr}"));
+            push(
+                "version",
+                ver_num >= 100_000,
+                if ver_num >= 100_000 {
+                    format!("PostgreSQL {ver}")
+                } else {
+                    format!("PostgreSQL {ver} (< 10)")
+                },
+            );
+        }
+        Err(e) => {
+            push("connect", false, e.to_string());
+            push("version", false, String::new());
+        }
+    }
+
+    // Create/write permission in the public schema.
+    let perm = async {
+        let mut tx = pg.begin().await.map_err(|e| e.to_string())?;
+        sqlx::query("create table public.vantdesk_preflight_probe(x bigint)")
             .execute(&mut *tx)
             .await
-            .map_err(|e| format!("no DDL permission: {e}"))?;
-        tx.rollback().await.map_err(|e| e.to_string())?;
-        Ok::<String, String>(version)
+            .map_err(|e| e.to_string())?;
+        sqlx::query("insert into public.vantdesk_preflight_probe values(1)")
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+        tx.rollback().await.map_err(|e| e.to_string())
     }
     .await;
-    pool.close().await;
-    result
+    match perm {
+        Ok(()) => push("permission", true, "public".to_owned()),
+        Err(e) => push("permission", false, e),
+    }
+
+    // Source overview, then target emptiness for those tables.
+    let (source_tables, source_rows) = match source_overview(api_path, peer_path).await {
+        Ok((names, rows)) => {
+            let n = names.len() as i64;
+            push("source", true, format!("{n} tables · {rows} rows"));
+            let mut conflicts: Vec<String> = Vec::new();
+            let mut target_err = String::new();
+            for name in &names {
+                let exists: Option<String> = match sqlx::query(
+                    "select table_name from information_schema.tables \
+                     where table_schema = 'public' and table_name = $1",
+                )
+                .bind(name)
+                .fetch_optional(pg)
+                .await
+                {
+                    Ok(r) => r.and_then(|r| r.try_get::<String, _>("table_name").ok()),
+                    Err(e) => {
+                        target_err = e.to_string();
+                        break;
+                    }
+                };
+                if exists.is_some() {
+                    match sqlx::query(&format!(
+                        "select count(*) as c from {}",
+                        quote_ident(name)
+                    ))
+                    .fetch_one(pg)
+                    .await
+                    {
+                        Ok(r) => {
+                            let cnt: i64 = r.try_get("c").unwrap_or(0);
+                            if cnt > 0 {
+                                conflicts.push(format!("{name} ({cnt})"));
+                            }
+                        }
+                        Err(e) => {
+                            target_err = e.to_string();
+                            break;
+                        }
+                    }
+                }
+            }
+            if !target_err.is_empty() {
+                push("target_empty", false, target_err);
+            } else if conflicts.is_empty() {
+                push("target_empty", true, String::new());
+            } else {
+                push("target_empty", false, conflicts.join(", "));
+            }
+            (n, rows)
+        }
+        Err(e) => {
+            push("source", false, e);
+            push("target_empty", false, String::new());
+            (0, 0)
+        }
+    };
+
+    // Stable display order regardless of probe order.
+    let order = ["connect", "version", "permission", "target_empty", "source"];
+    checks.sort_by_key(|c| order.iter().position(|o| *o == c.id).unwrap_or(9));
+    Preflight {
+        ok: checks.iter().all(|c| c.ok),
+        checks,
+        source_tables,
+        source_rows,
+    }
 }
 
 /// Copy every table of the SQLite account database and peer
@@ -511,6 +720,12 @@ pub async fn migrate_sqlite_to_pg(
         .connect(pg_url)
         .await
         .map_err(|e| format!("connect failed: {e}"))?;
+    // Explicit preflight gate: no check, no migration.
+    let pf = preflight_inner(api_path, peer_path, &pg).await;
+    if !pf.ok {
+        pg.close().await;
+        return Err(format!("preflight failed: {}", pf.reasons()));
+    }
     let result = migrate_inner(api_path, peer_path, &pg).await;
     pg.close().await;
     result
@@ -892,6 +1107,13 @@ mod tests {
             .unwrap();
         pool.close().await;
 
+        // Explicit preflight passes against the empty target.
+        let pf = preflight_pg(&api, &peer, &url).await;
+        assert!(pf.ok, "{}", pf.reasons());
+        assert_eq!(pf.source_tables, 3);
+        assert_eq!(pf.source_rows, 4);
+        assert_eq!(pf.checks.len(), 5);
+
         let reports = migrate_sqlite_to_pg(&api, &peer, &url).await.unwrap();
         let by_name: HashMap<&str, i64> =
             reports.iter().map(|r| (r.name.as_str(), r.rows)).collect();
@@ -899,9 +1121,18 @@ mod tests {
         assert_eq!(by_name.get("settings"), Some(&1));
         assert_eq!(by_name.get("peer"), Some(&1));
 
-        // Second migration into the now-populated database refuses.
+        // Preflight now refuses: target tables hold data.
+        let pf = preflight_pg(&api, &peer, &url).await;
+        assert!(!pf.ok);
+        assert!(pf
+            .checks
+            .iter()
+            .any(|c| c.id == "target_empty" && !c.ok && c.detail.contains("users")));
+
+        // Second migration into the now-populated database refuses
+        // at the preflight gate, before copying anything.
         let err = migrate_sqlite_to_pg(&api, &peer, &url).await.unwrap_err();
-        assert!(err.contains("already contains"), "{err}");
+        assert!(err.contains("preflight failed"), "{err}");
 
         // Identity sequence was reset: a fresh insert gets id 3.
         let pg = PgPoolOptions::new().connect(&url).await.unwrap();

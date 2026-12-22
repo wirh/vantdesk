@@ -7524,10 +7524,22 @@ async fn database_test(
         Ok(url) => url,
         Err(e) => return err_resp(StatusCode::BAD_REQUEST, &e),
     };
-    match crate::db::test_pg(&url).await {
-        Ok(version) => jresp(StatusCode::OK, json!({ "ok": true, "version": version })),
-        Err(e) => err_resp(StatusCode::BAD_REQUEST, &e),
-    }
+    let cfg = crate::db::config();
+    let pf = crate::db::preflight_pg(&cfg.api_path, &st.peer_db_path, &url).await;
+    jresp(
+        StatusCode::OK,
+        json!({
+            "ok": pf.ok,
+            "preflight": {
+                "ok": pf.ok,
+                "source_tables": pf.source_tables,
+                "source_rows": pf.source_rows,
+                "checks": pf.checks.iter().map(|c| json!({
+                    "id": c.id, "ok": c.ok, "detail": c.detail,
+                })).collect::<Vec<_>>(),
+            },
+        }),
+    )
 }
 
 async fn database_migrate(
