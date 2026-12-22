@@ -1,38 +1,14 @@
-use async_trait::async_trait;
+use crate::db::{self, DbPool};
 use hbb_common::{log, ResultType};
-use sqlx::{
-    sqlite::SqliteConnectOptions, ConnectOptions, Connection, Error as SqlxError, SqliteConnection,
-};
-use std::{ops::DerefMut, str::FromStr};
-//use sqlx::postgres::PgPoolOptions;
-//use sqlx::mysql::MySqlPoolOptions;
+use sqlx::Row;
 
-type Pool = deadpool::managed::Pool<DbPool>;
-
-pub struct DbPool {
-    url: String,
-}
-
-#[async_trait]
-impl deadpool::managed::Manager for DbPool {
-    type Type = SqliteConnection;
-    type Error = SqlxError;
-    async fn create(&self) -> Result<SqliteConnection, SqlxError> {
-        let mut opt = SqliteConnectOptions::from_str(&self.url).unwrap();
-        opt.log_statements(log::LevelFilter::Debug);
-        SqliteConnection::connect_with(&opt).await
-    }
-    async fn recycle(
-        &self,
-        obj: &mut SqliteConnection,
-    ) -> deadpool::managed::RecycleResult<SqlxError> {
-        Ok(obj.ping().await?)
-    }
-}
+// Peer registry storage. SQLite file (db_v2.sqlite3) by default;
+// when PostgreSQL is configured the peer table lives in the same
+// PostgreSQL database as the account tables (see crate::db).
 
 #[derive(Clone)]
 pub struct Database {
-    pool: Pool,
+    pool: DbPool,
 }
 
 #[derive(Default)]
@@ -48,58 +24,64 @@ pub struct Peer {
 
 impl Database {
     pub async fn new(url: &str) -> ResultType<Database> {
-        if !std::path::Path::new(url).exists() {
-            std::fs::File::create(url).ok();
-        }
-        let n: usize = crate::common::get_arg_or("MAX_DATABASE_CONNECTIONS", "1".to_owned())
+        let n: u32 = crate::common::get_arg_or("MAX_DATABASE_CONNECTIONS", "1".to_owned())
             .parse()
             .unwrap_or(1);
         log::debug!("MAX_DATABASE_CONNECTIONS={}", n);
-        let pool = Pool::new(
-            DbPool {
-                url: url.to_owned(),
-            },
-            n,
-        );
-        let _ = pool.get().await?; // test
+        let pool = if db::is_pg() {
+            db::connect(n.max(1))
+                .await
+                .map_err(|e| hbb_common::anyhow::anyhow!(e))?
+        } else {
+            if !std::path::Path::new(url).exists() {
+                std::fs::File::create(url).ok();
+            }
+            db::connect_sqlite(url, false, true, n.max(1))
+                .await
+                .map_err(|e| hbb_common::anyhow::anyhow!(e))?
+        };
         let db = Database { pool };
         db.create_tables().await?;
         Ok(db)
     }
 
     async fn create_tables(&self) -> ResultType<()> {
-        sqlx::query!(
-            "
-            create table if not exists peer (
-                guid blob primary key not null,
-                id varchar(100) not null,
-                uuid blob not null,
-                pk blob not null,
-                created_at datetime not null default(current_timestamp),
-                user blob,
-                status tinyint,
-                note varchar(300),
-                info text not null
-            ) without rowid;
-            create unique index if not exists index_peer_id on peer (id);
-            create index if not exists index_peer_user on peer (user);
-            create index if not exists index_peer_created_at on peer (created_at);
-            create index if not exists index_peer_status on peer (status);
-        "
-        )
-        .execute(self.pool.get().await?.deref_mut())
-        .await?;
+        for stmt in [
+            "create table if not exists peer (\
+                guid blob primary key not null, \
+                id varchar(100) not null, \
+                uuid blob not null, \
+                pk blob not null, \
+                created_at datetime not null default(current_timestamp), \
+                user blob, \
+                status tinyint, \
+                note varchar(300), \
+                info text not null\
+            ) without rowid",
+            "create unique index if not exists index_peer_id on peer (id)",
+            "create index if not exists index_peer_user on peer (user)",
+            "create index if not exists index_peer_created_at on peer (created_at)",
+            "create index if not exists index_peer_status on peer (status)",
+        ] {
+            db::query(stmt).execute(&self.pool).await?;
+        }
         Ok(())
     }
 
     pub async fn get_peer(&self, id: &str) -> ResultType<Option<Peer>> {
-        Ok(sqlx::query_as!(
-            Peer,
-            "select guid, id, uuid, pk, user, status, info from peer where id = ?",
-            id
-        )
-        .fetch_optional(self.pool.get().await?.deref_mut())
-        .await?)
+        let row = db::query("select guid, id, uuid, pk, user, status, info from peer where id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| Peer {
+            guid: r.try_get("guid").unwrap_or_default(),
+            id: r.try_get("id").unwrap_or_default(),
+            uuid: r.try_get("uuid").unwrap_or_default(),
+            pk: r.try_get("pk").unwrap_or_default(),
+            user: r.try_get("user").unwrap_or_default(),
+            status: r.try_get("status").unwrap_or_default(),
+            info: r.try_get("info").unwrap_or_default(),
+        }))
     }
 
     pub async fn insert_peer(
@@ -110,16 +92,14 @@ impl Database {
         info: &str,
     ) -> ResultType<Vec<u8>> {
         let guid = uuid::Uuid::new_v4().as_bytes().to_vec();
-        sqlx::query!(
-            "insert into peer(guid, id, uuid, pk, info) values(?, ?, ?, ?, ?)",
-            guid,
-            id,
-            uuid,
-            pk,
-            info
-        )
-        .execute(self.pool.get().await?.deref_mut())
-        .await?;
+        db::query("insert into peer(guid, id, uuid, pk, info) values(?, ?, ?, ?, ?)")
+            .bind(&guid)
+            .bind(id)
+            .bind(uuid)
+            .bind(pk)
+            .bind(info)
+            .execute(&self.pool)
+            .await?;
         Ok(guid)
     }
 
@@ -130,15 +110,13 @@ impl Database {
         pk: &[u8],
         info: &str,
     ) -> ResultType<()> {
-        sqlx::query!(
-            "update peer set id=?, pk=?, info=? where guid=?",
-            id,
-            pk,
-            info,
-            guid
-        )
-        .execute(self.pool.get().await?.deref_mut())
-        .await?;
+        db::query("update peer set id=?, pk=?, info=? where guid=?")
+            .bind(id)
+            .bind(pk)
+            .bind(info)
+            .bind(guid)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 }

@@ -1,6 +1,7 @@
 mod rendezvous_server;
 pub use rendezvous_server::*;
 pub mod api;
+pub mod db;
 pub mod geo_relay;
 mod api_pages;
 pub mod sso_ldap;

@@ -581,6 +581,16 @@ const I18N={zh:{
 'set.save':'保存设置','set.unsaved':'有未保存更改','set.saved':'已保存','set.load_fail':'加载设置失败，请刷新重试',
 'set.load_fail2':'加载设置失败：','set.ports_title':'监听端口','set.port_id':'ID/中继','set.port_nat':'NAT','set.port_ws':'WebSocket','set.port_relay':'中继','set.port_api':'API','set.port_console':'控制台','set.port_https':'HTTPS 已启用',
 'set.ports_loading':'读取中…',
+'db.title':'数据库','db.current':'当前后端','db.sqlite':'SQLite（本地文件）','db.postgresql':'PostgreSQL',
+'db.pending':'已写入切换配置，重启服务端后生效。','db.host':'PostgreSQL 地址','db.port':'端口',
+'db.dbname':'数据库名','db.username':'用户名','db.password':'密码','db.sslmode':'SSL 模式',
+'db.ssl_prefer':'优先加密','db.ssl_require':'必须加密','db.ssl_disable':'不加密',
+'db.test':'测试连接','db.migrate':'一键迁移到 PostgreSQL','db.rollback':'切回 SQLite',
+'db.migrate_confirm':'将账号与设备数据迁移到该 PostgreSQL 数据库？目标库须为空库；迁移期间请勿操作控制台，完成后立即重启服务端。原 SQLite 文件保留，可切回。',
+'db.rollback_confirm':'切回原 SQLite 文件？重启后生效；迁移之后写入 PostgreSQL 的新数据不会同步回 SQLite。',
+'db.test_ok':'连接成功：','db.migrating':'正在迁移…','db.migrate_ok':'迁移完成，共 {n} 行。重启服务端后切换到 PostgreSQL。',
+'db.rollback_ok':'已切回 SQLite，重启服务端后生效。','db.failed':'失败：',
+'db.env_note':'PostgreSQL 由 DATABASE_URL 环境变量指定。',
 
 
 
@@ -800,6 +810,16 @@ const I18N={zh:{
 'set.save':'Save Settings','set.unsaved':'Unsaved changes','set.saved':'Saved','set.load_fail':'Failed to load settings. Refresh and retry.',
 'set.load_fail2':'Failed to load settings: ','set.ports_title':'Listening Ports','set.port_id':'ID/Relay','set.port_nat':'NAT','set.port_ws':'WebSocket','set.port_relay':'Relay','set.port_api':'API','set.port_console':'Console','set.port_https':'HTTPS on',
 'set.ports_loading':'Loading…',
+'db.title':'Database','db.current':'Current backend','db.sqlite':'SQLite (local files)','db.postgresql':'PostgreSQL',
+'db.pending':'Switch saved; it takes effect after restarting the server.','db.host':'PostgreSQL host','db.port':'Port',
+'db.dbname':'Database','db.username':'Username','db.password':'Password','db.sslmode':'SSL mode',
+'db.ssl_prefer':'Prefer','db.ssl_require':'Require','db.ssl_disable':'Disable',
+'db.test':'Test Connection','db.migrate':'Migrate to PostgreSQL','db.rollback':'Switch Back to SQLite',
+'db.migrate_confirm':'Migrate account and device data to this PostgreSQL database? The target must be empty; do not use the console during migration, and restart the server right after. The original SQLite files are kept, so you can switch back.',
+'db.rollback_confirm':'Switch back to the original SQLite files? It takes effect after restart; data written to PostgreSQL since the migration will not sync back.',
+'db.test_ok':'Connected: ','db.migrating':'Migrating…','db.migrate_ok':'Migration complete, {n} rows. Restart the server to switch to PostgreSQL.',
+'db.rollback_ok':'Switched back to SQLite; restart the server to apply.','db.failed':'Failed: ',
+'db.env_note':'PostgreSQL is set by the DATABASE_URL environment variable.',
 
 
 
@@ -2653,7 +2673,7 @@ var qrcode = function() {
 <button data-s="settings" class="adminonly" title="服务器设置" data-i18n-title="nav.settings"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M11.8 4.2l-1.4 1.4M5.6 10.4l-1.4 1.4"/></svg></span><span class="nav-label" data-i18n="nav.settings">服务器设置</span></button>
 <button data-s="tokens" title="API key" data-i18n-title="nav.tokens"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="8" r="3"/><path d="M8.5 8H14M11.5 8v2.5M14 8v1.8"/></svg></span><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.2</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.3</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2944,6 +2964,22 @@ var qrcode = function() {
 <p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="lock-view" data-i18n="lset.view_locked">查看被锁定 IP</button></p></div>
 <div class="card"><h2 data-i18n="set.ports_title">监听端口</h2>
 <p class="ports-badges" id="ports-line" data-i18n="set.ports_loading">读取中…</p></div>
+<div class="card"><h2 data-i18n="db.title">数据库</h2>
+<div class="err" id="db-err"></div><div class="ok" id="db-ok"></div>
+<div class="field-row set-row"><label data-i18n="db.current">当前后端</label><span id="db-current" class="mono"></span></div>
+<p class="muted" id="db-pending" style="display:none" data-i18n="db.pending">已写入切换配置，重启服务端后生效。</p>
+<div id="db-form">
+<div class="field-row set-row"><label for="db-host" data-i18n="db.host">PostgreSQL 地址</label><input class="mono" id="db-host" placeholder="db.example.com"></div>
+<div class="field-row set-row"><label for="db-port" data-i18n="db.port">端口</label><input id="db-port" type="number" min="1" max="65535" value="5432"></div>
+<div class="field-row set-row"><label for="db-name" data-i18n="db.dbname">数据库名</label><input class="mono" id="db-name" placeholder="vantdesk"></div>
+<div class="field-row set-row"><label for="db-user" data-i18n="db.username">用户名</label><input class="mono" id="db-user" placeholder="vantdesk"></div>
+<div class="field-row set-row"><label for="db-pass" data-i18n="db.password">密码</label><input class="mono" id="db-pass" type="password" autocomplete="new-password"></div>
+<div class="field-row set-row"><label for="db-ssl" data-i18n="db.sslmode">SSL 模式</label><select id="db-ssl"><option value="prefer" data-i18n="db.ssl_prefer">优先加密</option><option value="require" data-i18n="db.ssl_require">必须加密</option><option value="disable" data-i18n="db.ssl_disable">不加密</option></select></div>
+<p style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0"><button type="button" class="ghost" id="db-test" data-i18n="db.test">测试连接</button><button type="button" id="db-migrate" data-i18n="db.migrate">一键迁移到 PostgreSQL</button></p>
+</div>
+<p id="db-rollback-row" style="display:none;margin:12px 0 0"><button type="button" class="danger" id="db-rollback" data-i18n="db.rollback">切回 SQLite</button></p>
+<p class="muted" id="db-env" style="display:none" data-i18n="db.env_note">PostgreSQL 由 DATABASE_URL 环境变量指定。</p>
+</div>
 <div class="set-duo">
 <div class="card"><h2 data-i18n="set.tpl_title">官方客户端模板</h2>
 <p class="muted" id="tpl-status" data-i18n="set.tpl_checking">检查中…</p>
@@ -4388,6 +4424,7 @@ async function loadSettings(){
   $('tpl-status').textContent=j.template_ready?(t('set.tpl_ready')+(j.template_version||'')):t('set.tpl_not_dl');
   pollTpl();
   loadUpdate();
+  loadDatabase();
 }
 async function saveSettings(){
   const btnTop=$('set-save-top'); if(btnTop.disabled)return; btnTop.disabled=true;
@@ -4399,6 +4436,50 @@ async function saveSettings(){
   }catch(e){ if(e.message!=='unauth')$('set-err').textContent=t('app.network_err'); }
   btnTop.disabled=false;
 }
+
+async function loadDatabase(){
+  let j; try{ j=await api('/api/admin/database'); }catch(e){ return; }
+  if(!j.ok)return;
+  $('db-current').textContent=j.backend==='postgresql'?(t('db.postgresql')+' · '+(j.url_masked||'')):t('db.sqlite');
+  $('db-pending').style.display=j.pending_restart?'':'none';
+  $('db-form').style.display=j.backend==='postgresql'?'none':'';
+  $('db-rollback-row').style.display=j.can_rollback?'':'none';
+  $('db-env').style.display=(j.backend==='postgresql'&&j.source==='env')?'':'none';
+}
+function dbFormBody(){return {host:$('db-host').value.trim(),port:parseInt($('db-port').value,10)||5432,dbname:$('db-name').value.trim(),username:$('db-user').value.trim(),password:$('db-pass').value,sslmode:$('db-ssl').value};}
+async function dbPost(path,body){
+  const j=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+  return j;
+}
+$('db-test').onclick=async()=>{
+  const btn=$('db-test'); if(btn.disabled)return; btn.disabled=true;
+  $('db-err').textContent=''; $('db-ok').textContent='';
+  try{ const j=await dbPost('/api/admin/database/test',dbFormBody());
+    if(j.ok)$('db-ok').textContent=t('db.test_ok')+(j.version||''); else $('db-err').textContent=t('db.failed')+(j.error||'');
+  }catch(e){ if(e.message!=='unauth')$('db-err').textContent=t('app.network_err'); }
+  btn.disabled=false;
+};
+$('db-migrate').onclick=async()=>{
+  const btn=$('db-migrate'); if(btn.disabled)return;
+  if(!(await openConfirm(t('db.migrate_confirm'),t('db.migrate'),true)))return;
+  btn.disabled=true; $('db-test').disabled=true;
+  $('db-err').textContent=''; $('db-ok').textContent=t('db.migrating');
+  try{ const j=await dbPost('/api/admin/database/migrate',dbFormBody());
+    if(j.ok){$('db-ok').textContent=t('db.migrate_ok').replace('{n}',j.total_rows);loadDatabase();}
+    else{$('db-ok').textContent='';$('db-err').textContent=t('db.failed')+(j.error||'');}
+  }catch(e){ if(e.message!=='unauth'){$('db-ok').textContent='';$('db-err').textContent=t('app.network_err');} }
+  btn.disabled=false; $('db-test').disabled=false;
+};
+$('db-rollback').onclick=async()=>{
+  const btn=$('db-rollback'); if(btn.disabled)return;
+  if(!(await openConfirm(t('db.rollback_confirm'),t('db.rollback'),true)))return;
+  btn.disabled=true; $('db-err').textContent=''; $('db-ok').textContent='';
+  try{ const j=await dbPost('/api/admin/database/rollback',{});
+    if(j.ok){$('db-ok').textContent=t('db.rollback_ok');loadDatabase();}
+    else $('db-err').textContent=t('db.failed')+(j.error||'');
+  }catch(e){ if(e.message!=='unauth')$('db-err').textContent=t('app.network_err'); }
+  btn.disabled=false;
+};
 $('lock-view').onclick=()=>{location.hash='#/logs';setTimeout(()=>{const c=$('locks-card');if(c)c.scrollIntoView({behavior:'smooth'});},300);};
 $('set-save-top').onclick=saveSettings;
 function clearSettingsDirty(){const bar=$('set-savebar');if(bar)bar.classList.remove('dirty');}

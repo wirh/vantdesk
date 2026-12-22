@@ -35,6 +35,9 @@ fn main() -> ResultType<()> {
         // self-connection check (login token -> device id); the API
         // thread owns the pool, so the path is shared via the env.
         std::env::set_var("API_DB_PATH", api_db.clone());
+        // Resolve SQLite vs PostgreSQL once, before either thread
+        // opens a database (DATABASE_URL / database.url / SQLite).
+        hbbs::db::init_config(&api_db);
         let key_override = get_arg("key");
         let console_listen = get_arg("console-listen");
         let tls_cert = get_arg("tls-cert");

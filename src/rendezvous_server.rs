@@ -32,10 +32,7 @@ use hbb_common::{
 };
 use ipnetwork::Ipv4Network;
 use sodiumoxide::crypto::{box_, sign};
-use sqlx::{
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
-    ConnectOptions, Row,
-};
+use sqlx::Row;
 use std::{
     collections::{HashMap, VecDeque},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -1190,6 +1187,28 @@ impl RendezvousServer {
     /// best-effort basis (separate short-lived write connection;
     /// failures only log).
     async fn policy_check(token: &str, target_id: &str, conn_type: i32, addr: SocketAddr) -> bool {
+        if crate::db::is_pg() {
+            // PostgreSQL backend: shared pool, fail closed on error.
+            let pool = match crate::db::shared_pool().await {
+                Ok(p) => p,
+                Err(e) => {
+                    log::warn!("policy_check: cannot connect to PostgreSQL: {e}; failing closed");
+                    return false;
+                }
+            };
+            return match Self::policy_check_pool(&pool, token, target_id, conn_type).await {
+                Ok((allowed, username)) => {
+                    if !allowed {
+                        Self::record_policy_refusal_pool(&pool, &username, target_id, addr).await;
+                    }
+                    allowed
+                }
+                Err(e) => {
+                    log::warn!("policy_check: {e}; failing closed");
+                    false
+                }
+            };
+        }
         let path = std::env::var("API_DB_PATH").unwrap_or_else(|_| "api_v1.sqlite3".to_owned());
         Self::policy_check_at(token, target_id, conn_type, addr, &path).await
     }
@@ -1204,13 +1223,7 @@ impl RendezvousServer {
         if !std::path::Path::new(path).exists() {
             return true;
         }
-        let mut opts = SqliteConnectOptions::new().filename(path).read_only(true);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = match SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(opts)
-            .await
-        {
+        let pool = match crate::db::connect_sqlite(path, true, false, 1).await {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("policy_check: cannot open {path}: {e}; failing closed");
@@ -1234,7 +1247,7 @@ impl RendezvousServer {
     }
 
     async fn policy_check_pool(
-        pool: &sqlx::SqlitePool,
+        pool: &crate::db::DbPool,
         token: &str,
         target_id: &str,
         conn_type: i32,
@@ -1245,7 +1258,7 @@ impl RendezvousServer {
         // strict switch is also absent. Simplest safe read: any
         // missing-table error below propagates and fails closed,
         // except the settings read which defaults to open.
-        let strict = match sqlx::query("select value from settings where key = 'policy_strict'")
+        let strict = match crate::db::query("select value from settings where key = 'policy_strict'")
             .fetch_optional(pool)
             .await
         {
@@ -1257,7 +1270,7 @@ impl RendezvousServer {
         let (username, is_admin) = if token.is_empty() {
             (String::new(), false)
         } else {
-            match sqlx::query(
+            match crate::db::query(
                 "select ct.username as username, coalesce(u.is_admin, 0) as is_admin from client_tokens ct left join users u on u.username = ct.username where ct.token = ? and coalesce(u.disabled, 0) = 0",
             )
             .bind(token)
@@ -1277,7 +1290,7 @@ impl RendezvousServer {
         // device_id (reinstalled peers); any row's group counts, and
         // ownership by any row counts — the strictest reading would
         // lock owners out after a reinstall.
-        let rows = sqlx::query("select username, group_id from devices where device_id = ?")
+        let rows = crate::db::query("select username, group_id from devices where device_id = ?")
             .bind(target_id)
             .fetch_all(pool)
             .await
@@ -1307,7 +1320,7 @@ impl RendezvousServer {
         let mut group_has_grants = false;
         let mut granted_perms: i64 = 0;
         for gid in &group_ids {
-            let any = sqlx::query("select count(*) as c from group_grants where device_group_id = ?")
+            let any = crate::db::query("select count(*) as c from group_grants where device_group_id = ?")
                 .bind(gid)
                 .fetch_one(pool)
                 .await
@@ -1316,7 +1329,7 @@ impl RendezvousServer {
                 group_has_grants = true;
             }
             if logged_in {
-                let rows = sqlx::query(
+                let rows = crate::db::query(
                     "select perms from group_grants where device_group_id = ? and ((subject_type = 'user' and subject = ?) or (subject_type = 'user_group' and subject in (select ug.name from user_groups ug join user_group_members m on m.group_id = ug.id where m.username = ?)))",
                 )
                 .bind(gid)
@@ -1343,33 +1356,36 @@ impl RendezvousServer {
     }
 
     async fn record_policy_refusal(path: &str, username: &str, target_id: &str, addr: SocketAddr) {
-        let mut opts = SqliteConnectOptions::new().filename(path);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = match SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(opts)
-            .await
-        {
+        let pool = match crate::db::connect_sqlite(path, false, false, 1).await {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("record_policy_refusal: cannot open {path}: {e}");
                 return;
             }
         };
+        Self::record_policy_refusal_pool(&pool, username, target_id, addr).await;
+        pool.close().await;
+    }
+
+    async fn record_policy_refusal_pool(
+        pool: &crate::db::DbPool,
+        username: &str,
+        target_id: &str,
+        addr: SocketAddr,
+    ) {
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        let _ = sqlx::query(
+        let _ = crate::db::query(
             "insert into op_log(ts, username, ip, action, detail) values(?, ?, ?, 'policy_refuse', ?)",
         )
         .bind(ts)
         .bind(username)
         .bind(addr.ip().to_string())
         .bind(target_id)
-        .execute(&pool)
+        .execute(pool)
         .await;
-        pool.close().await;
     }
 
     /// (must-login enabled, device the login token was issued for) from
@@ -1384,6 +1400,15 @@ impl RendezvousServer {
     /// (users.disabled != 0) resolves to no device, like an unknown
     /// token.
     async fn login_context(token: &str) -> (bool, Option<String>) {
+        if crate::db::is_pg() {
+            return match crate::db::shared_pool().await {
+                Ok(pool) => Self::login_context_pool(token, &pool, "PostgreSQL").await,
+                Err(e) => {
+                    log::warn!("login_context: cannot connect to PostgreSQL: {e}; failing closed");
+                    (true, None)
+                }
+            };
+        }
         let path = std::env::var("API_DB_PATH").unwrap_or_else(|_| "api_v1.sqlite3".to_owned());
         Self::login_context_at(token, &path).await
     }
@@ -1392,48 +1417,48 @@ impl RendezvousServer {
         if !std::path::Path::new(path).exists() {
             return (false, None);
         }
-        let mut opts = SqliteConnectOptions::new()
-            .filename(path)
-            .read_only(true);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = match SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(opts)
-            .await
-        {
+        let pool = match crate::db::connect_sqlite(path, true, false, 1).await {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("login_context: cannot open {path}: {e}; failing closed");
                 return (true, None);
             }
         };
-        let must_login = match sqlx::query("select value from settings where key = 'must_login'")
-            .fetch_optional(&pool)
+        let result = Self::login_context_pool(token, &pool, path).await;
+        pool.close().await;
+        result
+    }
+
+    async fn login_context_pool(
+        token: &str,
+        pool: &crate::db::DbPool,
+        path: &str,
+    ) -> (bool, Option<String>) {
+        let must_login = match crate::db::query("select value from settings where key = 'must_login'")
+            .fetch_optional(pool)
             .await
         {
             Ok(Some(row)) => match row.try_get::<String, _>("value") {
                 Ok(v) => v == "1",
                 Err(e) => {
                     log::warn!("login_context: bad must_login value in {path}: {e}; failing closed");
-                    pool.close().await;
                     return (true, None);
                 }
             },
             Ok(None) => false,
             Err(e) => {
                 log::warn!("login_context: must_login query failed in {path}: {e}; failing closed");
-                pool.close().await;
                 return (true, None);
             }
         };
         let device_id = if token.is_empty() {
             None
         } else {
-            match sqlx::query(
+            match crate::db::query(
                 "select ct.device_id from client_tokens ct left join users u on u.username = ct.username where ct.token = ? and coalesce(u.disabled, 0) = 0",
             )
             .bind(token)
-            .fetch_optional(&pool)
+            .fetch_optional(pool)
             .await
             {
                 Ok(row) => match row {
@@ -1443,20 +1468,17 @@ impl RendezvousServer {
                             log::warn!(
                                 "login_context: bad device_id in {path}: {e}; failing closed"
                             );
-                            pool.close().await;
-                            return (true, None);
+                                    return (true, None);
                         }
                     },
                     None => None,
                 },
                 Err(e) => {
                     log::warn!("login_context: token query failed in {path}: {e}; failing closed");
-                    pool.close().await;
                     return (true, None);
                 }
             }
         };
-        pool.close().await;
         (must_login, device_id)
     }
 
@@ -1468,6 +1490,16 @@ impl RendezvousServer {
     /// updated — no upsert. Best-effort: any failure only logs, never
     /// breaking the relay flow.
     async fn record_last_relay(peer_b: &str, peer_a: Option<&str>, relay: &str) {
+        if relay.is_empty() || peer_b.is_empty() {
+            return;
+        }
+        if crate::db::is_pg() {
+            match crate::db::shared_pool().await {
+                Ok(pool) => Self::record_last_relay_pool(peer_b, peer_a, relay, &pool).await,
+                Err(e) => log::warn!("record_last_relay: cannot connect to PostgreSQL: {e}"),
+            }
+            return;
+        }
         let path = std::env::var("API_DB_PATH").unwrap_or_else(|_| "api_v1.sqlite3".to_owned());
         Self::record_last_relay_at(peer_b, peer_a, relay, &path).await
     }
@@ -1476,19 +1508,23 @@ impl RendezvousServer {
         if relay.is_empty() || peer_b.is_empty() || !std::path::Path::new(path).exists() {
             return;
         }
-        let mut opts = SqliteConnectOptions::new().filename(path);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = match SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(opts)
-            .await
-        {
+        let pool = match crate::db::connect_sqlite(path, false, false, 1).await {
             Ok(p) => p,
             Err(e) => {
                 log::warn!("record_last_relay: cannot open {path}: {e}");
                 return;
             }
         };
+        Self::record_last_relay_pool(peer_b, peer_a, relay, &pool).await;
+        pool.close().await;
+    }
+
+    async fn record_last_relay_pool(
+        peer_b: &str,
+        peer_a: Option<&str>,
+        relay: &str,
+        pool: &crate::db::DbPool,
+    ) {
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -1497,19 +1533,18 @@ impl RendezvousServer {
             if id.is_empty() {
                 continue;
             }
-            if let Err(e) = sqlx::query(
+            if let Err(e) = crate::db::query(
                 "update devices set last_relay=?, last_relay_at=? where device_id=?",
             )
             .bind(relay)
             .bind(ts)
             .bind(id)
-            .execute(&pool)
+            .execute(pool)
             .await
             {
                 log::warn!("record_last_relay: update for {id} failed: {e}");
             }
         }
-        pool.close().await;
     }
 
     async fn handle_punch_hole_request(
@@ -2603,9 +2638,7 @@ mod tests {
             .to_string_lossy()
             .to_string();
         let _ = std::fs::remove_file(&path);
-        let mut opts = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = SqlitePoolOptions::new().connect_with(opts).await.unwrap();
+        let pool = crate::db::connect_sqlite(&path, false, true, 5).await.unwrap();
         for stmt in [
             "create table settings(key text primary key, value text not null)",
             "create table users(id integer primary key, username text unique, is_admin integer default 0, disabled integer default 0)",
@@ -2624,7 +2657,7 @@ mod tests {
             "insert into user_group_members(group_id, username) values(1, 'bob')",
             "insert into group_grants(subject_type, subject, device_group_id, perms) values('user_group','ops',1,1)",
         ] {
-            sqlx::query(stmt).execute(&pool).await.unwrap();
+            crate::db::query(stmt).execute(&pool).await.unwrap();
         }
         pool.close().await;
         let addr = SocketAddr::from(([127, 0, 0, 1], 12345));
@@ -2647,10 +2680,8 @@ mod tests {
         assert!(check("", "202", 0).await);
         assert!(check("bad-token", "202", 0).await);
         // strict mode
-        let mut opts = SqliteConnectOptions::new().filename(&path);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = SqlitePoolOptions::new().connect_with(opts).await.unwrap();
-        sqlx::query("insert into settings(key, value) values('policy_strict', '1')")
+        let pool = crate::db::connect_sqlite(&path, false, false, 5).await.unwrap();
+        crate::db::query("insert into settings(key, value) values('policy_strict', '1')")
             .execute(&pool)
             .await
             .unwrap();
@@ -2776,41 +2807,35 @@ mod tests {
             tag
         ));
         let _ = std::fs::remove_file(&path);
-        let mut opts = SqliteConnectOptions::new()
-            .filename(&path)
-            .create_if_missing(true);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(opts)
+        let pool = crate::db::connect_sqlite(path.to_str().unwrap_or(""), false, true, 1)
             .await
             .unwrap();
-        sqlx::query("create table settings(key text primary key, value text not null)")
+        crate::db::query("create table settings(key text primary key, value text not null)")
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("create table client_tokens(token text primary key, username text not null, device_id text not null default '', uuid text not null default '', created_at integer not null)")
+        crate::db::query("create table client_tokens(token text primary key, username text not null, device_id text not null default '', uuid text not null default '', created_at integer not null)")
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("create table users(id integer primary key autoincrement, username text unique not null, password_hash text not null, is_admin integer not null default 0, disabled integer not null default 0, created_at integer not null)")
+        crate::db::query("create table users(id integer primary key autoincrement, username text unique not null, password_hash text not null, is_admin integer not null default 0, disabled integer not null default 0, created_at integer not null)")
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("insert into users(username, password_hash, disabled, created_at) values('alice', '', ?, 0)")
+        crate::db::query("insert into users(username, password_hash, disabled, created_at) values('alice', '', ?, 0)")
             .bind(if alice_disabled { 1_i64 } else { 0_i64 })
             .execute(&pool)
             .await
             .unwrap();
         if let Some(v) = must_login {
-            sqlx::query("insert into settings(key, value) values('must_login', ?)")
+            crate::db::query("insert into settings(key, value) values('must_login', ?)")
                 .bind(v)
                 .execute(&pool)
                 .await
                 .unwrap();
         }
         for (token, device) in tokens {
-            sqlx::query("insert into client_tokens(token, username, device_id, uuid, created_at) values(?, 'alice', ?, '', 0)")
+            crate::db::query("insert into client_tokens(token, username, device_id, uuid, created_at) values(?, 'alice', ?, '', 0)")
                 .bind(token)
                 .bind(device)
                 .execute(&pool)
@@ -2911,21 +2936,15 @@ mod tests {
             tag
         ));
         let _ = std::fs::remove_file(&path);
-        let mut opts = SqliteConnectOptions::new()
-            .filename(&path)
-            .create_if_missing(true);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(opts)
+        let pool = crate::db::connect_sqlite(path.to_str().unwrap_or(""), false, true, 1)
             .await
             .unwrap();
-        sqlx::query("create table devices(device_id text not null, uuid text not null, last_relay text not null default '', last_relay_at integer not null default 0, primary key(device_id, uuid))")
+        crate::db::query("create table devices(device_id text not null, uuid text not null, last_relay text not null default '', last_relay_at integer not null default 0, primary key(device_id, uuid))")
             .execute(&pool)
             .await
             .unwrap();
         for d in devices {
-            sqlx::query("insert into devices(device_id, uuid) values(?, 'u1')")
+            crate::db::query("insert into devices(device_id, uuid) values(?, 'u1')")
                 .bind(d)
                 .execute(&pool)
                 .await
@@ -2938,16 +2957,8 @@ mod tests {
     /// (last_relay, last_relay_at) for a device, or None when the device
     /// has no row at all.
     async fn last_relay_of(path: &str, device: &str) -> Option<(String, i64)> {
-        let mut opts = SqliteConnectOptions::new()
-            .filename(path)
-            .read_only(true);
-        opts.log_statements(log::LevelFilter::Off);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(opts)
-            .await
-            .unwrap();
-        let row = sqlx::query("select last_relay, last_relay_at from devices where device_id=?")
+        let pool = crate::db::connect_sqlite(path, true, false, 1).await.unwrap();
+        let row = crate::db::query("select last_relay, last_relay_at from devices where device_id=?")
             .bind(device)
             .fetch_optional(&pool)
             .await

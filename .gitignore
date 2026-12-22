@@ -1,6 +1,7 @@
 target
 id*
 db*
+!src/db.rs
 debian-build
 debian/.debhelper
 debian/debhelper-build-stamp

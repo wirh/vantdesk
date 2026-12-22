@@ -30,10 +30,7 @@ use hbb_common::{anyhow, log, tokio, ResultType};
 use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
-use sqlx::{
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
-    ConnectOptions as _, Row, SqlitePool,
-};
+use sqlx::Row;
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -42,7 +39,7 @@ use std::{
 };
 
 pub struct ApiState {
-    pool: SqlitePool,
+    pool: crate::db::DbPool,
     clients_dir: PathBuf,
     templates_dir: PathBuf,
     /// Server directory (the exe directory; anchor_to_exe_dir runs at
@@ -92,7 +89,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.2";
+const PRO_VERSION: &str = "1.0.3";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -523,7 +520,7 @@ fn guard_success(st: &ApiState, user: &str) {
 // insert never affects the action being logged.
 
 async fn log_op(st: &ApiState, username: &str, ip: &str, action: &str, detail: &str) {
-    let _ = sqlx::query(
+    let _ = crate::db::query(
         "insert into op_log(ts, username, ip, action, detail) values(?, ?, ?, ?, ?)",
     )
     .bind(now())
@@ -548,16 +545,16 @@ async fn cleanup_op_log(st: &ApiState) {
         return;
     }
     let cutoff = now() - days * 86_400;
-    let _ = sqlx::query("delete from op_log where ts < ?")
+    let _ = crate::db::query("delete from op_log where ts < ?")
         .bind(cutoff)
         .execute(&st.pool)
         .await;
-    let _ = sqlx::query("delete from device_presence where ts < ?")
+    let _ = crate::db::query("delete from device_presence where ts < ?")
         .bind(cutoff)
         .execute(&st.pool)
         .await;
     // API key call records share the op_log retention window.
-    let _ = sqlx::query("delete from api_call_log where ts < ?")
+    let _ = crate::db::query("delete from api_call_log where ts < ?")
         .bind(cutoff)
         .execute(&st.pool)
         .await;
@@ -603,16 +600,14 @@ fn client_err(msg: &str) -> Response {
 
 // ------------------------------ database ------------------------------
 
-async fn init_db(path: &str) -> Result<SqlitePool, String> {
-    let mut opts = SqliteConnectOptions::new()
-        .filename(path)
-        .create_if_missing(true);
-    opts.log_statements(log::LevelFilter::Off);
-    let pool = SqlitePoolOptions::new()
-        .max_connections(8)
-        .connect_with(opts)
-        .await
-        .map_err(|e| e.to_string())?;
+async fn init_db(path: &str) -> Result<crate::db::DbPool, String> {
+    // PostgreSQL when configured (DATABASE_URL / database.url),
+    // otherwise the SQLite file at `path` as before.
+    let pool = if crate::db::is_pg() {
+        crate::db::connect(8).await?
+    } else {
+        crate::db::connect_sqlite(path, false, true, 8).await?
+    };
     let stmts = [
         "create table if not exists users(id integer primary key autoincrement, username text unique not null, password_hash text not null, is_admin integer not null default 0, disabled integer not null default 0, created_at integer not null)",
         "create table if not exists web_sessions(token text primary key, username text not null, expires_at integer not null)",
@@ -662,7 +657,7 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "create index if not exists idx_presence_ts on device_presence(ts)",
     ];
     for s in stmts {
-        sqlx::query(s)
+        crate::db::query(s)
             .execute(&pool)
             .await
             .map_err(|e| e.to_string())?;
@@ -677,9 +672,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "alter table devices add column last_relay text not null default ''",
         "alter table devices add column last_relay_at integer not null default 0",
     ] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -691,9 +686,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "alter table devices add column conns text not null default '[]'",
         "alter table devices add column conns_updated_at integer not null default 0",
     ] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -705,9 +700,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
     // external lookup service and sends it in the heartbeat status.
     // Same duplicate-column tolerance as the migrations above.
     for s in ["alter table relay_nodes add column public_ip text not null default ''"] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -716,9 +711,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
     // uploaded image; empty for pre-existing rows, which get a random
     // preset assigned once and persisted on first read (resolve_avatar).
     for s in ["alter table users add column avatar text not null default ''"] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -734,7 +729,7 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "create index if not exists idx_api_call_token_ts on api_call_log(token_id, ts)",
         "create index if not exists idx_api_call_ts on api_call_log(ts)",
     ] {
-        sqlx::query(s)
+        crate::db::query(s)
             .execute(&pool)
             .await
             .map_err(|e| e.to_string())?;
@@ -744,9 +739,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
     // spelling. Same duplicate-column tolerance as the migrations
     // above.
     for s in ["alter table relay_nodes add column rotation_entry text not null default ''"] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -757,9 +752,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
     // overwrite a manual owner. Existing rows default to 'auto'.
     // Same duplicate-column tolerance as the migrations above.
     for s in ["alter table devices add column owner_source text not null default 'auto'"] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -774,9 +769,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "alter table users add column totp_pending_enc text not null default ''",
         "alter table users add column totp_last_step integer not null default 0",
     ] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -794,9 +789,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "create table if not exists group_grants(id integer primary key autoincrement, subject_type text not null, subject text not null, device_group_id integer not null, perms integer not null default 0, created_at integer not null, unique(subject_type, subject, device_group_id))",
         "alter table devices add column group_id integer",
     ] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -809,9 +804,9 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "alter table users add column source text not null default 'local'",
         "create table if not exists sso_states(state text primary key, nonce text not null, verifier text not null, kind text not null, oidc_code text not null default '', created_at integer not null)",
     ] {
-        if let Err(e) = sqlx::query(s).execute(&pool).await {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
-            if !msg.contains("duplicate column name") {
+            if !crate::db::is_duplicate_column(&msg) {
                 return Err(msg);
             }
         }
@@ -820,13 +815,13 @@ async fn init_db(path: &str) -> Result<SqlitePool, String> {
         "create table if not exists mfa_recovery(username text not null, code_hash text not null, used_at integer not null default 0)",
         "create table if not exists mfa_pending(token_hash text primary key, username text not null, kind text not null, oidc_code text not null default '', expires_at integer not null)",
     ] {
-        sqlx::query(s).execute(&pool).await.map_err(|e| e.to_string())?;
+        crate::db::query(s).execute(&pool).await.map_err(|e| e.to_string())?;
     }
     Ok(pool)
 }
 
-async fn get_setting(pool: &SqlitePool, key: &str) -> String {
-    let row = sqlx::query("select value from settings where key=?")
+async fn get_setting(pool: &crate::db::DbPool, key: &str) -> String {
+    let row = crate::db::query("select value from settings where key=?")
         .bind(key)
         .fetch_optional(pool)
         .await;
@@ -836,8 +831,8 @@ async fn get_setting(pool: &SqlitePool, key: &str) -> String {
     }
 }
 
-async fn set_setting(pool: &SqlitePool, key: &str, value: &str) -> Result<(), String> {
-    sqlx::query(
+async fn set_setting(pool: &crate::db::DbPool, key: &str, value: &str) -> Result<(), String> {
+    crate::db::query(
         "insert into settings(key, value) values(?, ?) on conflict(key) do update set value=excluded.value",
     )
     .bind(key)
@@ -875,17 +870,17 @@ fn random_avatar_preset() -> &'static str {
 /// update keeps concurrent requests from overwriting each other's
 /// pick, and the re-read returns whichever value actually landed, so
 /// every later read — and any later PATCH — works off the stored row.
-async fn resolve_avatar(pool: &SqlitePool, stored: &str, username: &str) -> String {
+async fn resolve_avatar(pool: &crate::db::DbPool, stored: &str, username: &str) -> String {
     if !stored.is_empty() {
         return stored.to_string();
     }
     let pick = random_avatar_preset();
-    let _ = sqlx::query("update users set avatar=? where username=? and avatar=''")
+    let _ = crate::db::query("update users set avatar=? where username=? and avatar=''")
         .bind(pick)
         .bind(username)
         .execute(pool)
         .await;
-    let row = sqlx::query("select avatar from users where username=?")
+    let row = crate::db::query("select avatar from users where username=?")
         .bind(username)
         .fetch_optional(pool)
         .await;
@@ -909,21 +904,21 @@ fn valid_avatar(v: &str) -> bool {
             && v.len() <= 32_768)
 }
 
-async fn create_user(pool: &SqlitePool, username: &str, password: &str) -> Result<(), String> {
+async fn create_user(pool: &crate::db::DbPool, username: &str, password: &str) -> Result<(), String> {
     if !valid_username(username) {
         return Err("用户名需为 3-32 位字母、数字、_-.".into());
     }
     if password.len() < 6 {
         return Err("密码至少 6 位".into());
     }
-    let count: i64 = sqlx::query("select count(*) as c from users")
+    let count: i64 = crate::db::query("select count(*) as c from users")
         .fetch_one(pool)
         .await
         .map_err(|e| e.to_string())?
         .try_get("c")
         .map_err(|e| e.to_string())?;
     let hash = bcrypt::hash(password, 10).map_err(|e| e.to_string())?;
-    let r = sqlx::query(
+    let r = crate::db::query(
         "insert into users(username, password_hash, is_admin, created_at, avatar) values(?, ?, ?, ?, ?)",
     )
     .bind(username)
@@ -935,7 +930,7 @@ async fn create_user(pool: &SqlitePool, username: &str, password: &str) -> Resul
     .await;
     match r {
         Ok(_) => Ok(()),
-        Err(sqlx::Error::Database(db)) if db.message().contains("UNIQUE") => {
+        Err(sqlx::Error::Database(db)) if crate::db::is_unique_violation(db.message()) => {
             Err("用户名已存在".into())
         }
         Err(e) => Err(e.to_string()),
@@ -945,11 +940,11 @@ async fn create_user(pool: &SqlitePool, username: &str, password: &str) -> Resul
 /// Ok(Some(user)) on good credentials, Ok(None) on bad credentials,
 /// Err(message) when the account exists but may not log in.
 async fn verify_user(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
     username: &str,
     password: &str,
 ) -> Result<Option<AuthUser>, String> {
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select password_hash, is_admin, disabled from users where username=?",
     )
     .bind(username)
@@ -976,8 +971,8 @@ async fn verify_user(
     }))
 }
 
-async fn load_user(pool: &SqlitePool, username: &str) -> Option<AuthUser> {
-    let row = sqlx::query("select is_admin, disabled from users where username=?")
+async fn load_user(pool: &crate::db::DbPool, username: &str) -> Option<AuthUser> {
+    let row = crate::db::query("select is_admin, disabled from users where username=?")
         .bind(username)
         .fetch_optional(pool)
         .await
@@ -1016,7 +1011,7 @@ async fn resolve_user(st: &ApiState, headers: &HeaderMap) -> Option<AuthUser> {
     if let Some(tok) = bearer(headers) {
         if tok.starts_with("rdt_") {
             let h = sha256_hex(tok.as_bytes());
-            let row = sqlx::query("select id, username from api_tokens where token_hash=?")
+            let row = crate::db::query("select id, username from api_tokens where token_hash=?")
                 .bind(&h)
                 .fetch_optional(&st.pool)
                 .await
@@ -1024,7 +1019,7 @@ async fn resolve_user(st: &ApiState, headers: &HeaderMap) -> Option<AuthUser> {
             let row = row?;
             let id: i64 = row.try_get("id").ok()?;
             let username: String = row.try_get("username").ok()?;
-            let _ = sqlx::query("update api_tokens set last_used_at=? where id=?")
+            let _ = crate::db::query("update api_tokens set last_used_at=? where id=?")
                 .bind(now())
                 .bind(id)
                 .execute(&st.pool)
@@ -1033,7 +1028,7 @@ async fn resolve_user(st: &ApiState, headers: &HeaderMap) -> Option<AuthUser> {
         }
     }
     let sid = cookie_val(headers, "rdp_sid")?;
-    let row = sqlx::query("select username, expires_at from web_sessions where token=?")
+    let row = crate::db::query("select username, expires_at from web_sessions where token=?")
         .bind(&sid)
         .fetch_optional(&st.pool)
         .await
@@ -1049,7 +1044,7 @@ async fn resolve_user(st: &ApiState, headers: &HeaderMap) -> Option<AuthUser> {
 
 async fn resolve_client_user(st: &ApiState, headers: &HeaderMap) -> Option<String> {
     let tok = bearer(headers)?;
-    let row = sqlx::query("select username from client_tokens where token=?")
+    let row = crate::db::query("select username from client_tokens where token=?")
         .bind(&tok)
         .fetch_optional(&st.pool)
         .await
@@ -1059,7 +1054,7 @@ async fn resolve_client_user(st: &ApiState, headers: &HeaderMap) -> Option<Strin
 }
 
 async fn username_for_device(st: &ApiState, device_id: &str, uuid: &str) -> Option<String> {
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select username from client_tokens where device_id=? and uuid=? order by created_at desc limit 1",
     )
     .bind(device_id)
@@ -1073,7 +1068,7 @@ async fn username_for_device(st: &ApiState, device_id: &str, uuid: &str) -> Opti
 
 async fn new_web_session(st: &ApiState, username: &str) -> Result<String, String> {
     let token = rand_hex(32);
-    sqlx::query("insert into web_sessions(token, username, expires_at) values(?, ?, ?)")
+    crate::db::query("insert into web_sessions(token, username, expires_at) values(?, ?, ?)")
         .bind(&token)
         .bind(username)
         .bind(now() + 86400)
@@ -1100,7 +1095,7 @@ async fn issue_client_token(
     uuid: &str,
 ) -> Result<String, String> {
     let token = rand_hex(32);
-    sqlx::query(
+    crate::db::query(
         "insert into client_tokens(token, username, device_id, uuid, created_at) values(?, ?, ?, ?, ?)",
     )
     .bind(&token)
@@ -1164,7 +1159,7 @@ async fn oidc_auth(Extension(st): Extension<Arc<ApiState>>, body: String) -> Res
     let code = rand_hex(16);
     let device_id = sfield(&v, "id");
     let uuid = sfield(&v, "uuid");
-    if let Err(e) = sqlx::query(
+    if let Err(e) = crate::db::query(
         "insert into oidc_codes(code, device_id, uuid, created_at) values(?, ?, ?, ?)",
     )
     .bind(&code)
@@ -1197,7 +1192,7 @@ const OIDC_CODE_TTL_SECS: i64 = 600;
 /// (device_id, created_at) of a live OIDC code; an expired code is
 /// deleted and reported as missing.
 async fn oidc_code_row(st: &ApiState, code: &str) -> Option<(String, i64)> {
-    let row = sqlx::query("select device_id, created_at from oidc_codes where code=?")
+    let row = crate::db::query("select device_id, created_at from oidc_codes where code=?")
         .bind(code)
         .fetch_optional(&st.pool)
         .await
@@ -1205,7 +1200,7 @@ async fn oidc_code_row(st: &ApiState, code: &str) -> Option<(String, i64)> {
     let row = row?;
     let created_at: i64 = row.try_get("created_at").ok()?;
     if now() - created_at > OIDC_CODE_TTL_SECS {
-        let _ = sqlx::query("delete from oidc_codes where code=?")
+        let _ = crate::db::query("delete from oidc_codes where code=?")
             .bind(code)
             .execute(&st.pool)
             .await;
@@ -1285,7 +1280,7 @@ async fn oidc_login_post(
             guard_success(&st, &f.username);
             auth_log("login-ok", "oidc", &f.username, &ip, "");
             log_op(&st, &f.username, &ip, "login_ok", "oidc").await;
-            let _ = sqlx::query("update oidc_codes set username=? where code=?")
+            let _ = crate::db::query("update oidc_codes set username=? where code=?")
                 .bind(&f.username)
                 .bind(&f.code)
                 .execute(&st.pool)
@@ -1322,7 +1317,7 @@ async fn auth_query(
     // TTL predicate makes an expired code unconsumable; the plain
     // delete afterwards just sweeps it.
     let cutoff = now() - OIDC_CODE_TTL_SECS;
-    let row = sqlx::query(
+    let row = crate::db::query(
         "delete from oidc_codes where code=? and username is not null and username != '' and created_at > ? returning device_id, uuid, username",
     )
     .bind(&code)
@@ -1332,7 +1327,7 @@ async fn auth_query(
     let row = match row {
         Ok(Some(r)) => r,
         _ => {
-            let _ = sqlx::query("delete from oidc_codes where code=? and created_at <= ?")
+            let _ = crate::db::query("delete from oidc_codes where code=? and created_at <= ?")
                 .bind(&code)
                 .bind(cutoff)
                 .execute(&st.pool)
@@ -1439,7 +1434,7 @@ async fn client_logout(Extension(st): Extension<Arc<ApiState>>, headers: HeaderM
         log_op(&st, &name, "", "logout", "client").await;
     }
     if let Some(tok) = bearer(&headers) {
-        let _ = sqlx::query("delete from client_tokens where token=?")
+        let _ = crate::db::query("delete from client_tokens where token=?")
             .bind(&tok)
             .execute(&st.pool)
             .await;
@@ -1460,7 +1455,7 @@ async fn upsert_device(
     version: &str,
     sysinfo: &str,
 ) {
-    let _ = sqlx::query(
+    let _ = crate::db::query(
         "insert into devices(device_id, uuid, username, hostname, os, os_username, version, last_seen, sysinfo)
          values(?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict(device_id, uuid) do update set
@@ -1508,14 +1503,14 @@ fn heartbeat_conns(v: &Value) -> Vec<i64> {
 /// receipt time, unix seconds). Called after upsert_device, so the
 /// row exists.
 async fn store_heartbeat_conns(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
     device_id: &str,
     uuid: &str,
     conns: &[i64],
     at: i64,
 ) {
     let json = serde_json::to_string(conns).unwrap_or_else(|_| "[]".to_string());
-    let _ = sqlx::query(
+    let _ = crate::db::query(
         "update devices set conns=?, conns_updated_at=? where device_id=? and uuid=?",
     )
     .bind(&json)
@@ -1545,20 +1540,20 @@ const AUDIT_REAP_GRACE_SECS: i64 = 60;
 /// conn_id restarts when the client restarts, so the id may be
 /// reused by a new session.
 async fn reap_audit_sessions(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
     device_id: &str,
     live_conns: &[i64],
     at: i64,
 ) {
     // Reappearance hygiene first: a live conn_id is not dead.
     for conn_id in live_conns {
-        let _ = sqlx::query("delete from audit_session_close where device_id=? and conn_id=?")
+        let _ = crate::db::query("delete from audit_session_close where device_id=? and conn_id=?")
             .bind(device_id)
             .bind(conn_id)
             .execute(pool)
             .await;
     }
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select a.conn_id as conn_id from audit_conn a \
          where a.device_id=? \
          and not exists (select 1 from audit_conn c where c.device_id=a.device_id and c.conn_id=a.conn_id and c.action='close') \
@@ -1578,7 +1573,7 @@ async fn reap_audit_sessions(
         if live_conns.contains(&conn_id) {
             continue;
         }
-        let _ = sqlx::query(
+        let _ = crate::db::query(
             "insert or ignore into audit_session_close(device_id, conn_id, ended_at, reason) values(?, ?, ?, 'stale')",
         )
         .bind(device_id)
@@ -1594,8 +1589,8 @@ async fn reap_audit_sessions(
 const DEVICE_ONLINE_WINDOW_SECS: i64 = 300;
 
 /// The newest presence event recorded for a device, if any.
-async fn latest_presence_event(pool: &SqlitePool, device_id: &str) -> Option<String> {
-    let row = sqlx::query(
+async fn latest_presence_event(pool: &crate::db::DbPool, device_id: &str) -> Option<String> {
+    let row = crate::db::query(
         "select event from device_presence where device_id=? order by id desc limit 1",
     )
     .bind(device_id)
@@ -1607,8 +1602,8 @@ async fn latest_presence_event(pool: &SqlitePool, device_id: &str) -> Option<Str
     }
 }
 
-async fn insert_presence(pool: &SqlitePool, device_id: &str, username: &str, event: &str, ts: i64) {
-    let _ = sqlx::query(
+async fn insert_presence(pool: &crate::db::DbPool, device_id: &str, username: &str, event: &str, ts: i64) {
+    let _ = crate::db::query(
         "insert into device_presence(device_id, username, event, ts) values(?, ?, ?, ?)",
     )
     .bind(device_id)
@@ -1626,7 +1621,7 @@ async fn insert_presence(pool: &SqlitePool, device_id: &str, username: &str, eve
 /// latest event is already "online" the open period just continues,
 /// so steady heartbeats never add rows.
 async fn record_presence_online(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
     device_id: &str,
     uuid: &str,
     prev_last_seen: Option<i64>,
@@ -1642,7 +1637,7 @@ async fn record_presence_online(
         return;
     }
     // The owner as stored after the upsert (a fresh bind wins).
-    let username = match sqlx::query("select username from devices where device_id=? and uuid=?")
+    let username = match crate::db::query("select username from devices where device_id=? and uuid=?")
         .bind(device_id)
         .bind(uuid)
         .fetch_optional(pool)
@@ -1666,7 +1661,7 @@ async fn record_presence_online(
 /// server downtime under the same rule.
 async fn scan_presence_offline(st: &ApiState) {
     let t = now();
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select d.device_id as device_id, \
                 (select coalesce(d2.username, '') from devices d2 \
                  where d2.device_id = d.device_id \
@@ -1717,7 +1712,7 @@ async fn heartbeat(
             .unwrap_or_default();
         // Presence: capture the previous heartbeat time before the
         // upsert overwrites it, so an up-flip can be detected.
-        let prev_last_seen: Option<i64> = match sqlx::query(
+        let prev_last_seen: Option<i64> = match crate::db::query(
             "select last_seen from devices where device_id=? and uuid=?",
         )
         .bind(&device_id)
@@ -1745,7 +1740,7 @@ async fn heartbeat(
         // longer reports the conn (a lost response then self-heals
         // on the next beat); ids the device no longer reports are
         // resolved and dropped.
-        if let Ok(rows) = sqlx::query(
+        if let Ok(rows) = crate::db::query(
             "select conn_id from pending_disconnect where device_id=?",
         )
         .bind(&device_id)
@@ -1757,7 +1752,7 @@ async fn heartbeat(
                 if conns.contains(&c) {
                     disconnect.push(c);
                 } else {
-                    let _ = sqlx::query(
+                    let _ = crate::db::query(
                         "delete from pending_disconnect where device_id=? and conn_id=?",
                     )
                     .bind(&device_id)
@@ -1886,7 +1881,7 @@ async fn client_users(
         Some(u) => u,
         None => return client_unauthorized(),
     };
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select username, is_admin, disabled from users where disabled=0 order by created_at",
     )
     .fetch_all(&st.pool)
@@ -1955,7 +1950,7 @@ async fn client_peers(
         Some(u) => u,
         None => return client_unauthorized(),
     };
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select device_id, username, hostname, os, os_username from devices order by last_seen desc",
     )
     .fetch_all(&st.pool)
@@ -2117,7 +2112,7 @@ async fn login_device_info(
         os: sfield(device_info, "os"),
         os_username: String::new(),
     };
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select hostname, os, os_username from devices where device_id=? order by (uuid=?) desc, last_seen desc limit 1",
     )
     .bind(device_id)
@@ -2158,7 +2153,7 @@ async fn ab_add_login_device(
     }
     let d = login_device_info(st, device_id, uuid, device_info).await;
     for _ in 0..3 {
-        let current: Option<String> = match sqlx::query("select data from ab_store where username=?")
+        let current: Option<String> = match crate::db::query("select data from ab_store where username=?")
             .bind(username)
             .fetch_optional(&st.pool)
             .await
@@ -2171,14 +2166,14 @@ async fn ab_add_login_device(
             None => return,
         };
         let res = match &current {
-            None => sqlx::query(
+            None => crate::db::query(
                 "insert into ab_store(username, data) values(?, ?) on conflict(username) do nothing",
             )
             .bind(username)
             .bind(&next)
             .execute(&st.pool)
             .await,
-            Some(old) => sqlx::query("update ab_store set data=? where username=? and data=?")
+            Some(old) => crate::db::query("update ab_store set data=? where username=? and data=?")
                 .bind(&next)
                 .bind(username)
                 .bind(old)
@@ -2198,7 +2193,7 @@ async fn ab_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap) -> 
         Some(u) => u,
         None => return client_unauthorized(),
     };
-    let row = sqlx::query("select data from ab_store where username=?")
+    let row = crate::db::query("select data from ab_store where username=?")
         .bind(&caller.username)
         .fetch_optional(&st.pool)
         .await
@@ -2230,7 +2225,7 @@ async fn ab_post(
     let data = sfield(&v, "data");
     // Stored verbatim: the client's copy is authoritative, so deletions
     // stick.
-    let r = sqlx::query(
+    let r = crate::db::query(
         "insert into ab_store(username, data) values(?, ?) on conflict(username) do update set data=excluded.data",
     )
     .bind(&caller.username)
@@ -2305,13 +2300,13 @@ fn captcha_svg(code: &str) -> String {
 }
 
 async fn captcha_begin(st: &ApiState, answer: &str) -> Result<String, Response> {
-    let _ = sqlx::query("delete from captcha_codes where expires_at<=?")
+    let _ = crate::db::query("delete from captcha_codes where expires_at<=?")
         .bind(now())
         .execute(&st.pool)
         .await;
     let id = rand_hex(16);
     let hash = sha256_hex(answer.to_uppercase().as_bytes());
-    let ins = sqlx::query(
+    let ins = crate::db::query(
         "insert into captcha_codes(id, code_hash, expires_at) values(?, ?, ?)",
     )
     .bind(&id)
@@ -2397,7 +2392,7 @@ async fn verify_captcha(
 ) -> Result<(), String> {
     let id = cookie_val(headers, "rdp_captcha")
         .ok_or_else(|| "请先获取验证码".to_string())?;
-    let row = sqlx::query("select code_hash, expires_at from captcha_codes where id=?")
+    let row = crate::db::query("select code_hash, expires_at from captcha_codes where id=?")
         .bind(&id)
         .fetch_optional(&st.pool)
         .await
@@ -2405,7 +2400,7 @@ async fn verify_captcha(
         .flatten();
     // One-time use: consume the challenge whatever the outcome, so a
     // solved code cannot be replayed and a failed attempt forces refresh.
-    let _ = sqlx::query("delete from captcha_codes where id=?")
+    let _ = crate::db::query("delete from captcha_codes where id=?")
         .bind(&id)
         .execute(&st.pool)
         .await;
@@ -2540,7 +2535,7 @@ struct MfaRow {
 }
 
 async fn mfa_row(st: &ApiState, username: &str) -> MfaRow {
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select totp_enabled, totp_secret_enc, totp_pending_enc, totp_last_step from users where username=?",
     )
     .bind(username)
@@ -2586,7 +2581,7 @@ async fn mfa_verify(st: &ApiState, username: &str, code: &str) -> bool {
             if step <= row.last_step {
                 return false;
             }
-            let r = sqlx::query(
+            let r = crate::db::query(
                 "update users set totp_last_step=? where username=? and totp_last_step<?",
             )
             .bind(step)
@@ -2602,7 +2597,7 @@ async fn mfa_verify(st: &ApiState, username: &str, code: &str) -> bool {
         return false;
     }
     let hash = sha256_hex(format!("{username}:{norm}").as_bytes());
-    let r = sqlx::query(
+    let r = crate::db::query(
         "update mfa_recovery set used_at=? where username=? and code_hash=? and used_at=0",
     )
     .bind(now())
@@ -2614,7 +2609,7 @@ async fn mfa_verify(st: &ApiState, username: &str, code: &str) -> bool {
 }
 
 async fn mfa_gen_recovery(st: &ApiState, username: &str) -> Vec<String> {
-    let _ = sqlx::query("delete from mfa_recovery where username=?")
+    let _ = crate::db::query("delete from mfa_recovery where username=?")
         .bind(username)
         .execute(&st.pool)
         .await;
@@ -2623,7 +2618,7 @@ async fn mfa_gen_recovery(st: &ApiState, username: &str) -> Vec<String> {
         let raw = rand_hex(5).to_uppercase();
         let code = format!("{}-{}", &raw[..5], &raw[5..]);
         let hash = sha256_hex(format!("{username}:{}", recovery_norm(&code)).as_bytes());
-        let _ = sqlx::query(
+        let _ = crate::db::query(
             "insert into mfa_recovery(username, code_hash, used_at) values(?, ?, 0)",
         )
         .bind(username)
@@ -2636,17 +2631,17 @@ async fn mfa_gen_recovery(st: &ApiState, username: &str) -> Vec<String> {
 }
 
 async fn mfa_clear(st: &ApiState, username: &str) {
-    let _ = sqlx::query(
+    let _ = crate::db::query(
         "update users set totp_enabled=0, totp_secret_enc='', totp_pending_enc='', totp_last_step=0 where username=?",
     )
     .bind(username)
     .execute(&st.pool)
     .await;
-    let _ = sqlx::query("delete from mfa_recovery where username=?")
+    let _ = crate::db::query("delete from mfa_recovery where username=?")
         .bind(username)
         .execute(&st.pool)
         .await;
-    let _ = sqlx::query("delete from mfa_pending where username=?")
+    let _ = crate::db::query("delete from mfa_pending where username=?")
         .bind(username)
         .execute(&st.pool)
         .await;
@@ -2656,11 +2651,11 @@ async fn mfa_clear(st: &ApiState, username: &str) {
 /// Only its hash is stored.
 async fn mfa_new_pending(st: &ApiState, username: &str, kind: &str, oidc_code: &str) -> String {
     let token = rand_hex(32);
-    let _ = sqlx::query("delete from mfa_pending where expires_at<?")
+    let _ = crate::db::query("delete from mfa_pending where expires_at<?")
         .bind(now())
         .execute(&st.pool)
         .await;
-    let _ = sqlx::query(
+    let _ = crate::db::query(
         "insert into mfa_pending(token_hash, username, kind, oidc_code, expires_at) values(?, ?, ?, ?, ?)",
     )
     .bind(sha256_hex(token.as_bytes()))
@@ -2674,7 +2669,7 @@ async fn mfa_new_pending(st: &ApiState, username: &str, kind: &str, oidc_code: &
 }
 
 async fn mfa_take_pending(st: &ApiState, token: &str) -> Option<(String, String, String)> {
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select username, kind, oidc_code, expires_at from mfa_pending where token_hash=?",
     )
     .bind(sha256_hex(token.as_bytes()))
@@ -2693,7 +2688,7 @@ async fn mfa_take_pending(st: &ApiState, token: &str) -> Option<(String, String,
 }
 
 async fn mfa_drop_pending(st: &ApiState, token: &str) {
-    let _ = sqlx::query("delete from mfa_pending where token_hash=?")
+    let _ = crate::db::query("delete from mfa_pending where token_hash=?")
         .bind(sha256_hex(token.as_bytes()))
         .execute(&st.pool)
         .await;
@@ -2705,7 +2700,7 @@ async fn me_mfa(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap) -> 
         None => return unauthorized(),
     };
     let row = mfa_row(&st, &u.username).await;
-    let left: i64 = sqlx::query(
+    let left: i64 = crate::db::query(
         "select count(*) as c from mfa_recovery where username=? and used_at=0",
     )
     .bind(&u.username)
@@ -2734,7 +2729,7 @@ async fn me_mfa_setup(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
     if enc.is_empty() {
         return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "密钥生成失败");
     }
-    let _ = sqlx::query("update users set totp_pending_enc=? where username=?")
+    let _ = crate::db::query("update users set totp_pending_enc=? where username=?")
         .bind(&enc)
         .bind(&u.username)
         .execute(&st.pool)
@@ -2778,7 +2773,7 @@ async fn me_mfa_enable(
             return err_resp(StatusCode::BAD_REQUEST, "验证码不正确");
         }
     };
-    let _ = sqlx::query(
+    let _ = crate::db::query(
         "update users set totp_enabled=1, totp_secret_enc=totp_pending_enc, totp_pending_enc='', totp_last_step=? where username=?",
     )
     .bind(step)
@@ -2937,7 +2932,7 @@ async fn oidc_mfa_post(
     guard_success(&st, &username);
     auth_log("login-ok", "oidc", &username, &ip, "mfa=1");
     log_op(&st, &username, &ip, "login_ok", "oidc").await;
-    let _ = sqlx::query("update oidc_codes set username=? where code=?")
+    let _ = crate::db::query("update oidc_codes set username=? where code=?")
         .bind(&username)
         .bind(&oidc_code)
         .execute(&st.pool)
@@ -3001,7 +2996,7 @@ async fn sso_provision(
     mapped_groups: Option<Vec<String>>,
     mapping_targets: &[String],
 ) -> Result<AuthUser, String> {
-    let row = sqlx::query("select id, is_admin, disabled, source from users where username=?")
+    let row = crate::db::query("select id, is_admin, disabled, source from users where username=?")
         .bind(username)
         .fetch_optional(&st.pool)
         .await
@@ -3028,13 +3023,13 @@ async fn sso_provision(
             // Random local password: SSO accounts cannot password-login
             // until an admin resets it.
             let hash = bcrypt::hash(rand_hex(24), 10).map_err(|e| e.to_string())?;
-            let count: i64 = sqlx::query("select count(*) as c from users")
+            let count: i64 = crate::db::query("select count(*) as c from users")
                 .fetch_one(&st.pool)
                 .await
                 .map_err(|e| e.to_string())?
                 .try_get("c")
                 .map_err(|e| e.to_string())?;
-            sqlx::query(
+            crate::db::query(
                 "insert into users(username, password_hash, is_admin, created_at, avatar, source) values(?, ?, ?, ?, ?, ?)",
             )
             .bind(username)
@@ -3046,7 +3041,7 @@ async fn sso_provision(
             .execute(&st.pool)
             .await
             .map_err(|e| e.to_string())?;
-            let id: i64 = sqlx::query("select id from users where username=?")
+            let id: i64 = crate::db::query("select id from users where username=?")
                 .bind(username)
                 .fetch_one(&st.pool)
                 .await
@@ -3060,7 +3055,7 @@ async fn sso_provision(
     // demote the bootstrap account (smallest id).
     let mut admin = cur_admin;
     if user_source == source {
-        let first_id: i64 = sqlx::query("select coalesce(min(id),0) as m from users")
+        let first_id: i64 = crate::db::query("select coalesce(min(id),0) as m from users")
             .fetch_one(&st.pool)
             .await
             .ok()
@@ -3068,7 +3063,7 @@ async fn sso_provision(
             .unwrap_or(0);
         let want = is_admin || uid == first_id;
         if want != cur_admin {
-            let _ = sqlx::query("update users set is_admin=? where username=?")
+            let _ = crate::db::query("update users set is_admin=? where username=?")
                 .bind(if want { 1 } else { 0 })
                 .bind(username)
                 .execute(&st.pool)
@@ -3080,14 +3075,14 @@ async fn sso_provision(
     // directory; other groups are untouched.
     if let Some(groups) = mapped_groups {
         for target in mapping_targets {
-            let _ = sqlx::query(
+            let _ = crate::db::query(
                 "insert or ignore into user_groups(name, note, created_at) values(?, '', ?)",
             )
             .bind(target)
             .bind(now())
             .execute(&st.pool)
             .await;
-            let gid: Option<i64> = sqlx::query("select id from user_groups where name=?")
+            let gid: Option<i64> = crate::db::query("select id from user_groups where name=?")
                 .bind(target)
                 .fetch_optional(&st.pool)
                 .await
@@ -3096,7 +3091,7 @@ async fn sso_provision(
                 .and_then(|r| r.try_get("id").ok());
             if let Some(gid) = gid {
                 if groups.iter().any(|g| g == target) {
-                    let _ = sqlx::query(
+                    let _ = crate::db::query(
                         "insert or ignore into user_group_members(group_id, username) values(?, ?)",
                     )
                     .bind(gid)
@@ -3104,7 +3099,7 @@ async fn sso_provision(
                     .execute(&st.pool)
                     .await;
                 } else {
-                    let _ = sqlx::query(
+                    let _ = crate::db::query(
                         "delete from user_group_members where group_id=? and username=?",
                     )
                     .bind(gid)
@@ -3219,11 +3214,11 @@ async fn sso_login(
     let state = rand_hex(24);
     let nonce = rand_hex(24);
     let (verifier, challenge) = crate::sso_oidc::pkce_pair();
-    let _ = sqlx::query("delete from sso_states where created_at<?")
+    let _ = crate::db::query("delete from sso_states where created_at<?")
         .bind(now() - 600)
         .execute(&st.pool)
         .await;
-    if let Err(e) = sqlx::query(
+    if let Err(e) = crate::db::query(
         "insert into sso_states(state, nonce, verifier, kind, oidc_code, created_at) values(?, ?, ?, ?, ?, ?)",
     )
     .bind(&state)
@@ -3269,7 +3264,7 @@ async fn sso_callback(
     let state = q.get("state").cloned().unwrap_or_default();
     let code = q.get("code").cloned().unwrap_or_default();
     // One-shot state consumption with TTL.
-    let row = sqlx::query(
+    let row = crate::db::query(
         "delete from sso_states where state=? and created_at>? returning nonce, verifier, kind, oidc_code",
     )
     .bind(&state)
@@ -3347,7 +3342,7 @@ async fn sso_callback(
     auth_log("login-ok", "sso", &user.username, &ip, "oidc=1");
     log_op(&st, &user.username, &ip, "login_ok", "sso oidc").await;
     if kind == "client" {
-        let _ = sqlx::query("update oidc_codes set username=? where code=?")
+        let _ = crate::db::query("update oidc_codes set username=? where code=?")
             .bind(&user.username)
             .bind(&oidc_code)
             .execute(&st.pool)
@@ -3455,7 +3450,7 @@ async fn web_register(
     // Open registration can be switched off in the server settings. It
     // never applies to the very first account (bootstrap), and an
     // admin who is logged in can still create accounts while it is off.
-    let user_count: i64 = sqlx::query("select count(*) as c from users")
+    let user_count: i64 = crate::db::query("select count(*) as c from users")
         .fetch_one(&st.pool)
         .await
         .ok()
@@ -3545,7 +3540,7 @@ async fn web_logout(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap)
         log_op(&st, &u.username, "", "logout", "web").await;
     }
     if let Some(sid) = cookie_val(&headers, "rdp_sid") {
-        let _ = sqlx::query("delete from web_sessions where token=?")
+        let _ = crate::db::query("delete from web_sessions where token=?")
             .bind(&sid)
             .execute(&st.pool)
             .await;
@@ -3563,7 +3558,7 @@ async fn web_logout(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap)
 }
 
 async fn stored_avatar(st: &ApiState, username: &str) -> String {
-    let row = sqlx::query("select avatar from users where username=?")
+    let row = crate::db::query("select avatar from users where username=?")
         .bind(username)
         .fetch_optional(&st.pool)
         .await;
@@ -3603,7 +3598,7 @@ async fn me_avatar(
     if !valid_avatar(&avatar) {
         return err_resp(StatusCode::BAD_REQUEST, "头像无效");
     }
-    match sqlx::query("update users set avatar=? where username=?")
+    match crate::db::query("update users set avatar=? where username=?")
         .bind(&avatar)
         .bind(&u.username)
         .execute(&st.pool)
@@ -3674,7 +3669,7 @@ async fn change_password(
         Ok(h) => h,
         Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-    if let Err(e) = sqlx::query("update users set password_hash=? where username=?")
+    if let Err(e) = crate::db::query("update users set password_hash=? where username=?")
         .bind(&hash)
         .bind(&u.username)
         .execute(&st.pool)
@@ -3689,12 +3684,12 @@ async fn change_password(
     // all of their web sessions go.
     let current_sid = cookie_val(&headers, "rdp_sid");
     let revoked = match &current_sid {
-        Some(sid) => sqlx::query("delete from web_sessions where username=? and token!=?")
+        Some(sid) => crate::db::query("delete from web_sessions where username=? and token!=?")
             .bind(&u.username)
             .bind(sid)
             .execute(&st.pool)
             .await,
-        None => sqlx::query("delete from web_sessions where username=?")
+        None => crate::db::query("delete from web_sessions where username=?")
             .bind(&u.username)
             .execute(&st.pool)
             .await,
@@ -3721,21 +3716,25 @@ fn forbidden() -> Response {
     err_resp(StatusCode::FORBIDDEN, "需要管理员权限")
 }
 
-async fn peer_count(path: &str) -> i64 {
+async fn peer_count(st: &ApiState) -> i64 {
+    if crate::db::is_pg() {
+        // The peer table lives in the same PostgreSQL database.
+        return crate::db::query("select count(*) as c from peer")
+            .fetch_one(&st.pool)
+            .await
+            .ok()
+            .and_then(|r| r.try_get::<i64, _>("c").ok())
+            .unwrap_or(0);
+    }
+    let path = &st.peer_db_path;
     if !std::path::Path::new(path).exists() {
         return 0;
     }
-    let mut opts = SqliteConnectOptions::new().filename(path).read_only(true);
-    opts.log_statements(log::LevelFilter::Off);
-    let pool = match SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(opts)
-        .await
-    {
+    let pool = match crate::db::connect_sqlite(path, true, false, 1).await {
         Ok(p) => p,
         Err(_) => return 0,
     };
-    let n = sqlx::query("select count(*) as c from peer")
+    let n = crate::db::query("select count(*) as c from peer")
         .fetch_one(&pool)
         .await
         .ok()
@@ -3937,7 +3936,7 @@ fn overview_stat_starts(now_ts: i64) -> [i64; 4] {
 }
 
 async fn overview_stats(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
     now_ts: i64,
 ) -> (Vec<OverviewStat>, Vec<OverviewDay>) {
     let starts = overview_stat_starts(now_ts);
@@ -3945,7 +3944,7 @@ async fn overview_stats(
     // Sessions overlapping the 30-day window, plus still-open ones
     // started earlier (their duration keeps accruing into it).
     let mut sessions: Vec<(i64, i64)> = Vec::new();
-    let stale_rows = sqlx::query("select device_id, conn_id, ended_at from audit_session_close")
+    let stale_rows = crate::db::query("select device_id, conn_id, ended_at from audit_session_close")
         .fetch_all(pool)
         .await
         .unwrap_or_default();
@@ -3959,7 +3958,7 @@ async fn overview_stats(
             r.try_get::<i64, _>("ended_at").unwrap_or(0),
         );
     }
-    let dev_rows = sqlx::query("select device_id, max(last_seen) as last_seen from devices group by device_id")
+    let dev_rows = crate::db::query("select device_id, max(last_seen) as last_seen from devices group by device_id")
         .fetch_all(pool)
         .await
         .unwrap_or_default();
@@ -3970,7 +3969,7 @@ async fn overview_stats(
             r.try_get::<i64, _>("last_seen").unwrap_or(0),
         );
     }
-    let conn_rows = sqlx::query(
+    let conn_rows = crate::db::query(
         "select device_id, conn_id, \
          min(case when action='new' then received_at end) as started_new, \
          min(received_at) as first_at, \
@@ -4016,7 +4015,7 @@ async fn overview_stats(
     // Transferred files: info.num is the client-reported count for
     // the batch; fall back to the listed names, then to 1 record.
     let mut files: Vec<(i64, i64)> = Vec::new();
-    let file_rows = sqlx::query(
+    let file_rows = crate::db::query(
         "select received_at, info from audit_file where received_at >= ?",
     )
     .bind(since30)
@@ -4037,7 +4036,7 @@ async fn overview_stats(
         files.push((ts, if num > 0 { num } else if listed > 0 { listed } else { 1 }));
     }
     // Presence intervals for devices still in the device table.
-    let pres_rows = sqlx::query(
+    let pres_rows = crate::db::query(
         "select device_id, event, ts from device_presence order by device_id, ts, id",
     )
     .fetch_all(pool)
@@ -4083,28 +4082,28 @@ async fn overview(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap) -
     if !u.is_admin {
         return forbidden();
     }
-    let users: i64 = sqlx::query("select count(*) as c from users")
+    let users: i64 = crate::db::query("select count(*) as c from users")
         .fetch_one(&st.pool)
         .await
         .ok()
         .and_then(|r| r.try_get("c").ok())
         .unwrap_or(0);
-    let devices: i64 = sqlx::query("select count(*) as c from devices")
+    let devices: i64 = crate::db::query("select count(*) as c from devices")
         .fetch_one(&st.pool)
         .await
         .ok()
         .and_then(|r| r.try_get("c").ok())
         .unwrap_or(0);
-    let peers = peer_count(&st.peer_db_path).await;
+    let peers = peer_count(&st).await;
     // Registered relay nodes, and how many are online under the
     // same agent-heartbeat window the relay list uses.
-    let relays: i64 = sqlx::query("select count(*) as c from relay_nodes")
+    let relays: i64 = crate::db::query("select count(*) as c from relay_nodes")
         .fetch_one(&st.pool)
         .await
         .ok()
         .and_then(|r| r.try_get("c").ok())
         .unwrap_or(0);
-    let relays_online: i64 = sqlx::query(
+    let relays_online: i64 = crate::db::query(
         "select count(*) as c from relay_nodes where last_heartbeat > ?",
     )
     .bind(now() - RELAY_ONLINE_THRESHOLD_SECS)
@@ -4151,7 +4150,7 @@ async fn link_check(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap)
     let count = |q: &'static str| {
         let pool = st.pool.clone();
         async move {
-            sqlx::query(q)
+            crate::db::query(q)
                 .fetch_one(&pool)
                 .await
                 .ok()
@@ -4160,7 +4159,7 @@ async fn link_check(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap)
         }
     };
     let relays = count("select count(*) as c from relay_nodes").await;
-    let relays_online = sqlx::query(
+    let relays_online = crate::db::query(
         "select count(*) as c from relay_nodes where last_heartbeat > ?",
     )
     .bind(now() - 90)
@@ -4169,7 +4168,7 @@ async fn link_check(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap)
     .ok()
     .and_then(|r| r.try_get::<i64, _>("c").ok())
     .unwrap_or(0);
-    let hbbr_down = sqlx::query(
+    let hbbr_down = crate::db::query(
         "select count(*) as c from relay_nodes where last_heartbeat > ? and hbbr_running=0",
     )
     .bind(now() - 90)
@@ -4183,7 +4182,7 @@ async fn link_check(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap)
         .filter(|e| !e.trim().is_empty())
         .count() as i64;
     let devices = count("select count(*) as c from devices").await;
-    let devices_online = sqlx::query("select count(*) as c from devices where last_seen > ?")
+    let devices_online = crate::db::query("select count(*) as c from devices where last_seen > ?")
         .bind(now() - 300)
         .fetch_one(&st.pool)
         .await
@@ -4208,7 +4207,7 @@ async fn admin_users(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
     if !u.is_admin {
         return forbidden();
     }
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select username, is_admin, disabled, created_at, avatar, totp_enabled, source from users order by created_at",
     )
     .fetch_all(&st.pool)
@@ -4253,7 +4252,7 @@ async fn admin_user_action(
     }
     if action == "mfa_reset" {
         let exists = load_user(&st.pool, &name).await.is_some()
-            || sqlx::query("select username from users where username=?")
+            || crate::db::query("select username from users where username=?")
                 .bind(&name)
                 .fetch_optional(&st.pool)
                 .await
@@ -4268,51 +4267,51 @@ async fn admin_user_action(
     }
     let r = match action.as_str() {
         "disable" => {
-            sqlx::query("update users set disabled=1 where username=?")
+            crate::db::query("update users set disabled=1 where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await
         }
         "enable" => {
-            sqlx::query("update users set disabled=0 where username=?")
+            crate::db::query("update users set disabled=0 where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await
         }
         "admin" => {
-            sqlx::query("update users set is_admin=1 where username=?")
+            crate::db::query("update users set is_admin=1 where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await
         }
         "unadmin" => {
-            sqlx::query("update users set is_admin=0 where username=?")
+            crate::db::query("update users set is_admin=0 where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await
         }
         "delete" => {
-            let _ = sqlx::query("delete from web_sessions where username=?")
+            let _ = crate::db::query("delete from web_sessions where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await;
-            let _ = sqlx::query("delete from client_tokens where username=?")
+            let _ = crate::db::query("delete from client_tokens where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await;
-            let _ = sqlx::query("delete from mfa_recovery where username=?")
+            let _ = crate::db::query("delete from mfa_recovery where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await;
-            let _ = sqlx::query("delete from api_tokens where username=?")
+            let _ = crate::db::query("delete from api_tokens where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await;
-            let _ = sqlx::query("update devices set username=null, owner_source='auto' where username=?")
+            let _ = crate::db::query("update devices set username=null, owner_source='auto' where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await;
-            sqlx::query("delete from users where username=?")
+            crate::db::query("delete from users where username=?")
                 .bind(&name)
                 .execute(&st.pool)
                 .await
@@ -4353,7 +4352,7 @@ async fn admin_user_password(
         Ok(h) => h,
         Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-    match sqlx::query("update users set password_hash=? where username=?")
+    match crate::db::query("update users set password_hash=? where username=?")
         .bind(&hash)
         .bind(&name)
         .execute(&st.pool)
@@ -4411,13 +4410,13 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         None => return unauthorized(),
     };
     let rows = if u.is_admin {
-        sqlx::query(
+        crate::db::query(
             "select d.device_id, d.uuid, d.username, d.owner_source, d.hostname, d.os, d.version, d.last_seen, d.last_relay, d.last_relay_at, d.group_id, g.name as group_name from devices d left join device_groups g on g.id=d.group_id order by d.last_seen desc",
         )
         .fetch_all(&st.pool)
         .await
     } else {
-        sqlx::query(
+        crate::db::query(
             "select d.device_id, d.uuid, d.username, d.owner_source, d.hostname, d.os, d.version, d.last_seen, d.last_relay, d.last_relay_at, d.group_id, g.name as group_name from devices d left join device_groups g on g.id=d.group_id where d.username=? order by d.last_seen desc",
         )
         .bind(&u.username)
@@ -4452,7 +4451,7 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
     // items; link keys are never included.
     let t = now();
     let relays: Vec<Value> = if u.is_admin {
-        match sqlx::query("select * from relay_nodes order by id desc")
+        match crate::db::query("select * from relay_nodes order by id desc")
             .fetch_all(&st.pool)
             .await
         {
@@ -4463,7 +4462,7 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         Vec::new()
     };
     let device_groups: Vec<Value> = if u.is_admin {
-        match sqlx::query("select id, name from device_groups order by name")
+        match crate::db::query("select id, name from device_groups order by name")
             .fetch_all(&st.pool)
             .await
         {
@@ -4500,10 +4499,10 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
 
 /// A bind target must exist and not be disabled.
 async fn check_bind_target(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
     username: &str,
 ) -> Result<(), (StatusCode, String)> {
-    let row = sqlx::query("select disabled from users where username=?")
+    let row = crate::db::query("select disabled from users where username=?")
         .bind(username)
         .fetch_optional(pool)
         .await
@@ -4547,7 +4546,7 @@ async fn admin_device_owner(
         }
     }
     let r = if username.is_empty() {
-        sqlx::query(
+        crate::db::query(
             "update devices set username=null, owner_source='auto' where device_id=? and uuid=?",
         )
         .bind(&device_id)
@@ -4555,7 +4554,7 @@ async fn admin_device_owner(
         .execute(&st.pool)
         .await
     } else {
-        sqlx::query(
+        crate::db::query(
             "update devices set username=?, owner_source='manual' where device_id=? and uuid=?",
         )
         .bind(&username)
@@ -4616,23 +4615,23 @@ async fn groups_overview(
     if let Err(r) = require_admin(&st, &headers).await {
         return r;
     }
-    let dg = sqlx::query(
+    let dg = crate::db::query(
         "select g.id, g.name, g.note, (select count(*) from devices d where d.group_id=g.id) as device_count, (select count(*) from group_grants gr where gr.device_group_id=g.id) as grant_count from device_groups g order by g.name",
     )
     .fetch_all(&st.pool)
     .await;
-    let ug = sqlx::query("select id, name, note from user_groups order by name")
+    let ug = crate::db::query("select id, name, note from user_groups order by name")
         .fetch_all(&st.pool)
         .await;
-    let members = sqlx::query("select group_id, username from user_group_members order by username")
+    let members = crate::db::query("select group_id, username from user_group_members order by username")
         .fetch_all(&st.pool)
         .await;
-    let grants = sqlx::query(
+    let grants = crate::db::query(
         "select id, subject_type, subject, device_group_id, perms from group_grants order by id",
     )
     .fetch_all(&st.pool)
     .await;
-    let users = sqlx::query("select username from users where disabled=0 order by username")
+    let users = crate::db::query("select username from users where disabled=0 order by username")
         .fetch_all(&st.pool)
         .await;
     let (dg, ug, members, grants, users) = match (dg, ug, members, grants, users) {
@@ -4706,19 +4705,22 @@ async fn group_create(
     if !valid_group_name(&name) {
         return err_resp(StatusCode::BAD_REQUEST, "名称不能为空且不超过 64 字");
     }
-    let sql = format!("insert into {table}(name, note, created_at) values(?, ?, ?)");
-    match sqlx::query(&sql)
+    let sql = format!("insert into {table}(name, note, created_at) values(?, ?, ?) returning id");
+    match crate::db::query(&sql)
         .bind(&name)
         .bind(&note)
         .bind(now())
-        .execute(&st.pool)
+        .fetch_one(&st.pool)
         .await
     {
         Ok(r) => {
             log_op(st, &u.username, ip, action, &name).await;
-            jresp(StatusCode::OK, json!({ "ok": true, "id": r.last_insert_rowid() }))
+            jresp(
+                StatusCode::OK,
+                json!({ "ok": true, "id": r.try_get::<i64, _>("id").unwrap_or(0) }),
+            )
         }
-        Err(e) if e.to_string().contains("UNIQUE") => {
+        Err(e) if crate::db::is_unique_violation(&e.to_string()) => {
             err_resp(StatusCode::CONFLICT, "同名分组已存在")
         }
         Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
@@ -4741,7 +4743,7 @@ async fn group_update(
         return err_resp(StatusCode::BAD_REQUEST, "名称不能为空且不超过 64 字");
     }
     let sql = format!("update {table} set name=?, note=? where id=?");
-    match sqlx::query(&sql)
+    match crate::db::query(&sql)
         .bind(&name)
         .bind(&note)
         .bind(id)
@@ -4753,7 +4755,7 @@ async fn group_update(
             jresp(StatusCode::OK, json!({ "ok": true }))
         }
         Ok(_) => err_resp(StatusCode::NOT_FOUND, "分组不存在"),
-        Err(e) if e.to_string().contains("UNIQUE") => {
+        Err(e) if crate::db::is_unique_violation(&e.to_string()) => {
             err_resp(StatusCode::CONFLICT, "同名分组已存在")
         }
         Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
@@ -4798,7 +4800,7 @@ async fn device_group_delete(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let name: Option<String> = sqlx::query("select name from device_groups where id=?")
+    let name: Option<String> = crate::db::query("select name from device_groups where id=?")
         .bind(id)
         .fetch_optional(&st.pool)
         .await
@@ -4809,15 +4811,15 @@ async fn device_group_delete(
         Some(n) => n,
         None => return err_resp(StatusCode::NOT_FOUND, "分组不存在"),
     };
-    let _ = sqlx::query("update devices set group_id=null where group_id=?")
+    let _ = crate::db::query("update devices set group_id=null where group_id=?")
         .bind(id)
         .execute(&st.pool)
         .await;
-    let _ = sqlx::query("delete from group_grants where device_group_id=?")
+    let _ = crate::db::query("delete from group_grants where device_group_id=?")
         .bind(id)
         .execute(&st.pool)
         .await;
-    match sqlx::query("delete from device_groups where id=?")
+    match crate::db::query("delete from device_groups where id=?")
         .bind(id)
         .execute(&st.pool)
         .await
@@ -4855,7 +4857,7 @@ async fn user_group_update(
         Err(r) => return r,
     };
     // Grants reference a user group by name; keep them in sync on rename.
-    let old: Option<String> = sqlx::query("select name from user_groups where id=?")
+    let old: Option<String> = crate::db::query("select name from user_groups where id=?")
         .bind(id)
         .fetch_optional(&st.pool)
         .await
@@ -4866,7 +4868,7 @@ async fn user_group_update(
     if let Some(old) = old {
         let new_name = sfield(&parse_body(&body), "name").trim().to_string();
         if resp.status() == StatusCode::OK && new_name != old {
-            let _ = sqlx::query(
+            let _ = crate::db::query(
                 "update group_grants set subject=? where subject_type='user_group' and subject=?",
             )
             .bind(&new_name)
@@ -4889,7 +4891,7 @@ async fn user_group_delete(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let name: Option<String> = sqlx::query("select name from user_groups where id=?")
+    let name: Option<String> = crate::db::query("select name from user_groups where id=?")
         .bind(id)
         .fetch_optional(&st.pool)
         .await
@@ -4900,15 +4902,15 @@ async fn user_group_delete(
         Some(n) => n,
         None => return err_resp(StatusCode::NOT_FOUND, "分组不存在"),
     };
-    let _ = sqlx::query("delete from user_group_members where group_id=?")
+    let _ = crate::db::query("delete from user_group_members where group_id=?")
         .bind(id)
         .execute(&st.pool)
         .await;
-    let _ = sqlx::query("delete from group_grants where subject_type='user_group' and subject=?")
+    let _ = crate::db::query("delete from group_grants where subject_type='user_group' and subject=?")
         .bind(&name)
         .execute(&st.pool)
         .await;
-    match sqlx::query("delete from user_groups where id=?")
+    match crate::db::query("delete from user_groups where id=?")
         .bind(id)
         .execute(&st.pool)
         .await
@@ -4938,7 +4940,7 @@ async fn user_group_member(
     if username.is_empty() || (action != "add" && action != "remove") {
         return err_resp(StatusCode::BAD_REQUEST, "参数错误");
     }
-    let exists = sqlx::query("select id from user_groups where id=?")
+    let exists = crate::db::query("select id from user_groups where id=?")
         .bind(id)
         .fetch_optional(&st.pool)
         .await
@@ -4952,13 +4954,13 @@ async fn user_group_member(
         if let Err((status, msg)) = check_bind_target(&st.pool, &username).await {
             return err_resp(status, &msg);
         }
-        sqlx::query("insert or ignore into user_group_members(group_id, username) values(?, ?)")
+        crate::db::query("insert or ignore into user_group_members(group_id, username) values(?, ?)")
             .bind(id)
             .bind(&username)
             .execute(&st.pool)
             .await
     } else {
-        sqlx::query("delete from user_group_members where group_id=? and username=?")
+        crate::db::query("delete from user_group_members where group_id=? and username=?")
             .bind(id)
             .bind(&username)
             .execute(&st.pool)
@@ -5002,7 +5004,7 @@ async fn grant_upsert(
     {
         return err_resp(StatusCode::BAD_REQUEST, "参数错误");
     }
-    let dg_ok = sqlx::query("select id from device_groups where id=?")
+    let dg_ok = crate::db::query("select id from device_groups where id=?")
         .bind(device_group_id)
         .fetch_optional(&st.pool)
         .await
@@ -5017,7 +5019,7 @@ async fn grant_upsert(
             return err_resp(status, &msg);
         }
     } else {
-        let ug_ok = sqlx::query("select id from user_groups where name=?")
+        let ug_ok = crate::db::query("select id from user_groups where name=?")
             .bind(&subject)
             .fetch_optional(&st.pool)
             .await
@@ -5028,7 +5030,7 @@ async fn grant_upsert(
             return err_resp(StatusCode::NOT_FOUND, "用户组不存在");
         }
     }
-    let r = sqlx::query(
+    let r = crate::db::query(
         "insert into group_grants(subject_type, subject, device_group_id, perms, created_at) values(?, ?, ?, ?, ?) on conflict(subject_type, subject, device_group_id) do update set perms=excluded.perms",
     )
     .bind(&subject_type)
@@ -5064,7 +5066,7 @@ async fn grant_delete(
         Ok(u) => u,
         Err(r) => return r,
     };
-    match sqlx::query("delete from group_grants where id=?")
+    match crate::db::query("delete from group_grants where id=?")
         .bind(id)
         .execute(&st.pool)
         .await
@@ -5092,7 +5094,7 @@ async fn admin_devices_group(
     let v = parse_body(&body);
     let group_id = v.get("group_id").and_then(|x| x.as_i64()).filter(|g| *g > 0);
     if let Some(g) = group_id {
-        let ok = sqlx::query("select id from device_groups where id=?")
+        let ok = crate::db::query("select id from device_groups where id=?")
             .bind(g)
             .fetch_optional(&st.pool)
             .await
@@ -5114,7 +5116,7 @@ async fn admin_devices_group(
         if device_id.is_empty() || uuid.is_empty() {
             continue;
         }
-        let r = sqlx::query("update devices set group_id=? where device_id=? and uuid=?")
+        let r = crate::db::query("update devices set group_id=? where device_id=? and uuid=?")
             .bind(group_id)
             .bind(&device_id)
             .bind(&uuid)
@@ -5230,7 +5232,7 @@ async fn devices_cli(
     if let Err((status, msg)) = check_bind_target(&st.pool, &username).await {
         return text_resp(status, &msg);
     }
-    let r = sqlx::query(
+    let r = crate::db::query(
         "insert into devices(device_id, uuid, username, owner_source, last_seen)
          values(?, ?, ?, 'manual', 0)
          on conflict(device_id, uuid) do update set
@@ -5449,7 +5451,7 @@ static RELAY_AUDIT_CACHE: std::sync::OnceLock<
 > = std::sync::OnceLock::new();
 
 async fn relay_audit_info_cached(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
 ) -> (
     Option<std::collections::HashSet<std::net::IpAddr>>,
     Vec<RelayDisplay>,
@@ -5458,7 +5460,7 @@ async fn relay_audit_info_cached(
     let public_host = get_setting(pool, "public_host").await;
     // Relay nodes contribute display addresses only; the relayed /
     // direct signal stays the relay-servers + public_host union.
-    let node_rows = sqlx::query(
+    let node_rows = crate::db::query(
         "select address, public_ip, last_ip, listen_port, config_json, rotation_entry \
          from relay_nodes order by id",
     )
@@ -5694,11 +5696,11 @@ fn audit_date_range(
 /// events falls inside the window; its shown start/end reflect
 /// in-window events only.
 async fn audit_session_rows_range(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
     since: Option<i64>,
     until: Option<i64>,
 ) -> Result<Vec<AuditSessionRow>, String> {
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select device_id, conn_id, action, ip, peer_id, peer_name, conn_type, received_at \
          from audit_conn where received_at >= ? and received_at <= ? order by received_at desc limit 20000",
     )
@@ -5756,7 +5758,7 @@ async fn audit_session_rows_range(
     // Device info for both ends (most recently seen row wins when a
     // device_id has several uuid rows, e.g. after a reinstall).
     // last_seen feeds the offline rule below.
-    let dev_rows = sqlx::query(
+    let dev_rows = crate::db::query(
         "select device_id, username, hostname, last_seen from devices order by last_seen desc",
     )
     .fetch_all(pool)
@@ -5774,7 +5776,7 @@ async fn audit_session_rows_range(
         devs.insert(id, (username, hostname, last_seen));
     }
     // Reaped (stale) session ends, recorded by the heartbeat reaper.
-    let stale_rows = sqlx::query("select device_id, conn_id, ended_at from audit_session_close")
+    let stale_rows = crate::db::query("select device_id, conn_id, ended_at from audit_session_close")
         .fetch_all(pool)
         .await
         .map_err(|e| e.to_string())?;
@@ -5857,7 +5859,7 @@ async fn audit_session_rows_range(
 /// `audit_session_rows_range` with an open upper end (the `days`
 /// window only needs a lower bound).
 async fn audit_session_rows(
-    pool: &SqlitePool,
+    pool: &crate::db::DbPool,
     since: Option<i64>,
 ) -> Result<Vec<AuditSessionRow>, String> {
     audit_session_rows_range(pool, since, None).await
@@ -5899,7 +5901,7 @@ async fn audit_conn_post(Extension(st): Extension<Arc<ApiState>>, body: String) 
     // sends, so the devices table matches it directly. A device whose
     // first heartbeat has not landed yet has its first session's
     // records dropped (403) — accepted, documented in DEPLOY.md.
-    let known = sqlx::query("select 1 as c from devices where device_id=? and uuid=? limit 1")
+    let known = crate::db::query("select 1 as c from devices where device_id=? and uuid=? limit 1")
         .bind(&device_id)
         .bind(&uuid)
         .fetch_optional(&st.pool)
@@ -5927,7 +5929,7 @@ async fn audit_conn_post(Extension(st): Extension<Arc<ApiState>>, body: String) 
         ),
         _ => (String::new(), String::new()),
     };
-    let res = sqlx::query(
+    let res = crate::db::query(
         "insert or ignore into audit_conn(nonce, device_id, device_uuid, conn_id, session_id, action, ip, peer_id, peer_name, conn_type, primary_auth, two_factor, conn_audit_ref, raw, received_at) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&nonce)
@@ -6065,7 +6067,7 @@ async fn audit_sessions(
 /// Shared (id, uuid) gate for the file/alarm audit POSTs. Returns
 /// Some(error response) when the post must be rejected.
 async fn audit_device_gate(st: &ApiState, device_id: &str, uuid: &str) -> Option<Response> {
-    let known = sqlx::query("select 1 as c from devices where device_id=? and uuid=? limit 1")
+    let known = crate::db::query("select 1 as c from devices where device_id=? and uuid=? limit 1")
         .bind(device_id)
         .bind(uuid)
         .fetch_optional(&st.pool)
@@ -6105,7 +6107,7 @@ async fn audit_file_post(Extension(st): Extension<Arc<ApiState>>, body: String) 
     if let Some(r) = audit_device_gate(&st, &device_id, &uuid).await {
         return r;
     }
-    let res = sqlx::query(
+    let res = crate::db::query(
         "insert or ignore into audit_file(nonce, device_id, device_uuid, conn_id, peer_id, typ, path, is_file, info, raw, received_at) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&nonce)
@@ -6143,7 +6145,7 @@ async fn audit_alarm_post(Extension(st): Extension<Arc<ApiState>>, body: String)
     if let Some(r) = audit_device_gate(&st, &device_id, &uuid).await {
         return r;
     }
-    let res = sqlx::query(
+    let res = crate::db::query(
         "insert or ignore into audit_alarm(nonce, device_id, device_uuid, conn_id, typ, info, conn_audit_ref, raw, received_at) values(?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&nonce)
@@ -6205,9 +6207,9 @@ fn audit_page_params(q: &HashMap<String, String>) -> (i64, i64, String) {
 /// device_id -> (username, hostname) for audit display; the most
 /// recently seen row wins when a device_id has several uuid rows
 /// (same rule as audit_session_rows_range).
-async fn audit_device_map(pool: &SqlitePool) -> HashMap<String, (Option<String>, String)> {
+async fn audit_device_map(pool: &crate::db::DbPool) -> HashMap<String, (Option<String>, String)> {
     let mut map = HashMap::new();
-    if let Ok(rows) = sqlx::query(
+    if let Ok(rows) = crate::db::query(
         "select device_id, username, hostname from devices order by last_seen desc",
     )
     .fetch_all(pool)
@@ -6236,7 +6238,7 @@ async fn audit_file_records(
     since: Option<i64>,
     until: Option<i64>,
 ) -> Result<Vec<Value>, String> {
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select device_id, conn_id, peer_id, typ, path, is_file, info, received_at \
          from audit_file where received_at >= ? and received_at <= ? order by received_at desc limit 20000",
     )
@@ -6325,7 +6327,7 @@ async fn audit_alarm_records(
     since: Option<i64>,
     until: Option<i64>,
 ) -> Result<Vec<Value>, String> {
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select device_id, conn_id, typ, info, conn_audit_ref, received_at \
          from audit_alarm where received_at >= ? and received_at <= ? order by received_at desc limit 20000",
     )
@@ -6489,7 +6491,7 @@ async fn audit_disconnect(
     if !audit_session_visible(row, &u, "") {
         return err_resp(StatusCode::FORBIDDEN, "无权断开该会话");
     }
-    let res = sqlx::query(
+    let res = crate::db::query(
         "insert or replace into pending_disconnect(device_id, conn_id, requested_by, requested_at) values(?, ?, ?, ?)",
     )
     .bind(&device_id)
@@ -6792,7 +6794,7 @@ async fn tokens_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
         Some(u) => u,
         None => return unauthorized(),
     };
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select id, name, created_at, last_used_at, (select count(*) from api_call_log where token_id=api_tokens.id and ts>=?) as calls_30d from api_tokens where username=? order by id desc",
     )
     .bind(now() - 30 * 86_400)
@@ -6832,19 +6834,19 @@ async fn tokens_create(
     let name = if name.is_empty() { "default" } else { &name };
     let token = format!("rdt_{}", rand_hex(32));
     let hash = sha256_hex(token.as_bytes());
-    match sqlx::query(
-        "insert into api_tokens(username, name, token_hash, created_at) values(?, ?, ?, ?)",
+    match crate::db::query(
+        "insert into api_tokens(username, name, token_hash, created_at) values(?, ?, ?, ?) returning id",
     )
     .bind(&u.username)
     .bind(name)
     .bind(&hash)
     .bind(now())
-    .execute(&st.pool)
+    .fetch_one(&st.pool)
     .await
     {
         Ok(res) => jresp(
             StatusCode::OK,
-            json!({ "ok": true, "token": token, "id": res.last_insert_rowid() }),
+            json!({ "ok": true, "token": token, "id": res.try_get::<i64, _>("id").unwrap_or(0) }),
         ),
         Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
@@ -6863,7 +6865,7 @@ async fn tokens_rename(
     let v = parse_body(&body);
     let name = sfield(&v, "name");
     let name = if name.is_empty() { "default" } else { &name };
-    match sqlx::query("update api_tokens set name=? where id=? and username=?")
+    match crate::db::query("update api_tokens set name=? where id=? and username=?")
         .bind(name)
         .bind(id)
         .bind(&u.username)
@@ -6886,7 +6888,7 @@ async fn tokens_delete(
         Some(u) => u,
         None => return unauthorized(),
     };
-    match sqlx::query("delete from api_tokens where id=? and username=?")
+    match crate::db::query("delete from api_tokens where id=? and username=?")
         .bind(id)
         .bind(&u.username)
         .execute(&st.pool)
@@ -6927,7 +6929,7 @@ async fn api_call_middleware<B>(
         _ => return next.run(req).await,
     };
     let h = sha256_hex(tok.as_bytes());
-    let row = sqlx::query("select id, name, username from api_tokens where token_hash=?")
+    let row = crate::db::query("select id, name, username from api_tokens where token_hash=?")
         .bind(&h)
         .fetch_optional(&st.pool)
         .await
@@ -6958,7 +6960,7 @@ async fn api_call_middleware<B>(
     let started = std::time::Instant::now();
     let resp = next.run(req).await;
     let duration_ms = started.elapsed().as_millis() as i64;
-    let _ = sqlx::query(
+    let _ = crate::db::query(
         "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(now())
@@ -7000,7 +7002,7 @@ async fn query_api_calls(
         q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
     );
     let cond = "(?=0 or token_id=?) and (?='' or username like ? escape '\\' or token_name like ? escape '\\' or ip like ? escape '\\' or path like ? escape '\\') and ts>=? and ts<=? and (?=0 or status=?) and (?=0 or status<400) and (?=0 or status>=400)";
-    let total: i64 = sqlx::query(&format!("select count(*) as c from api_call_log where {cond}"))
+    let total: i64 = crate::db::query(&format!("select count(*) as c from api_call_log where {cond}"))
         .bind(token_id)
         .bind(token_id)
         .bind(q)
@@ -7019,7 +7021,7 @@ async fn query_api_calls(
         .map_err(|e| e.to_string())?
         .try_get("c")
         .unwrap_or(0);
-    let rows = sqlx::query(&format!(
+    let rows = crate::db::query(&format!(
         "select id, ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent from api_call_log where {cond} order by ts desc, id desc limit ? offset ?"
     ))
     .bind(token_id)
@@ -7092,7 +7094,7 @@ async fn token_calls(
         Some(u) => u,
         None => return unauthorized(),
     };
-    let owner = sqlx::query("select username, name from api_tokens where id=?")
+    let owner = crate::db::query("select username, name from api_tokens where id=?")
         .bind(id)
         .fetch_optional(&st.pool)
         .await
@@ -7419,6 +7421,209 @@ async fn settings_post(
 /// Device online/offline history (console plane, any signed-in
 /// user): admins see every device; other users only rows for their
 /// own devices (matched by the owner recorded on the event).
+// ------------------------- database backend (v1.0.3) -------------------------
+//
+// Console one-click migration SQLite -> PostgreSQL. The migration
+// copies both SQLite files (account + peer) into PostgreSQL in one
+// transaction and writes database.url in the server directory; the
+// switch takes effect on the next restart and the SQLite files are
+// retained untouched, so removing database.url (rollback endpoint)
+// returns to them. When DATABASE_URL env is set it wins over the
+// file and the console cannot roll back.
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// PostgreSQL URL from the console form fields, or a direct `url`.
+fn pg_url_from_body(v: &Value) -> Result<String, String> {
+    let direct = sfield(v, "url");
+    if !direct.trim().is_empty() {
+        return Ok(direct.trim().to_owned());
+    }
+    let host = sfield(v, "host");
+    let host = host.trim();
+    if host.is_empty() {
+        return Err("请填写 PostgreSQL 服务器地址".to_owned());
+    }
+    let port = v.get("port").and_then(|x| x.as_i64()).unwrap_or(5432);
+    if !(1..=65535).contains(&port) {
+        return Err("端口需为 1–65535 的整数".to_owned());
+    }
+    let dbname = sfield(v, "dbname");
+    let dbname = if dbname.trim().is_empty() { "vantdesk" } else { dbname.trim() };
+    let username = sfield(v, "username");
+    let username = if username.trim().is_empty() { "vantdesk" } else { username.trim() };
+    let password = sfield(v, "password");
+    let sslmode = sfield(v, "sslmode");
+    let mut url = format!(
+        "postgres://{}:{}@{}:{}/{}",
+        percent_encode(username),
+        percent_encode(&password),
+        host,
+        port,
+        percent_encode(dbname)
+    );
+    if sslmode == "require" || sslmode == "prefer" || sslmode == "disable" {
+        url.push_str(&format!("?sslmode={sslmode}"));
+    }
+    Ok(url)
+}
+
+async fn database_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    if !u.is_admin {
+        return forbidden();
+    }
+    let cfg = crate::db::config();
+    let file_exists = std::path::Path::new(crate::db::DB_URL_FILE).exists();
+    // A migration/rollback written to database.url only takes
+    // effect after a restart; surface that pending state.
+    let pending_restart = (file_exists && cfg.pg_url.is_none())
+        || (!file_exists && cfg.pg_url.is_some() && cfg.source == "file");
+    jresp(
+        StatusCode::OK,
+        json!({
+            "ok": true,
+            "backend": if cfg.pg_url.is_some() { "postgresql" } else { "sqlite" },
+            "source": cfg.source,
+            "url_masked": cfg.pg_url.as_deref().map(crate::db::mask_url).unwrap_or_default(),
+            "api_path": cfg.api_path,
+            "peer_path": st.peer_db_path,
+            "pending_restart": pending_restart,
+            "can_rollback": cfg.pg_url.is_some() && cfg.source == "file",
+        }),
+    )
+}
+
+async fn database_test(
+    Extension(st): Extension<Arc<ApiState>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    if !u.is_admin {
+        return forbidden();
+    }
+    let v = parse_body(&body);
+    let url = match pg_url_from_body(&v) {
+        Ok(url) => url,
+        Err(e) => return err_resp(StatusCode::BAD_REQUEST, &e),
+    };
+    match crate::db::test_pg(&url).await {
+        Ok(version) => jresp(StatusCode::OK, json!({ "ok": true, "version": version })),
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+async fn database_migrate(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    if !u.is_admin {
+        return forbidden();
+    }
+    if crate::db::is_pg() {
+        return err_resp(StatusCode::BAD_REQUEST, "当前已在使用 PostgreSQL，无需迁移");
+    }
+    let v = parse_body(&body);
+    let url = match pg_url_from_body(&v) {
+        Ok(url) => url,
+        Err(e) => return err_resp(StatusCode::BAD_REQUEST, &e),
+    };
+    let cfg = crate::db::config();
+    match crate::db::migrate_sqlite_to_pg(&cfg.api_path, &st.peer_db_path, &url).await {
+        Ok(tables) => {
+            if let Err(e) = crate::db::write_db_url_file(&url) {
+                return err_resp(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("数据已迁移，但写入 {} 失败：{e}", crate::db::DB_URL_FILE),
+                );
+            }
+            let total: i64 = tables.iter().map(|t| t.rows).sum();
+            log_op(
+                &st,
+                &u.username,
+                &addr.ip().to_string(),
+                "db_migrate",
+                &crate::db::mask_url(&url),
+            )
+            .await;
+            jresp(
+                StatusCode::OK,
+                json!({
+                    "ok": true,
+                    "restart_required": true,
+                    "total_rows": total,
+                    "tables": tables.iter().map(|t| json!({ "name": t.name, "rows": t.rows })).collect::<Vec<_>>(),
+                }),
+            )
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+async fn database_rollback(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    if !u.is_admin {
+        return forbidden();
+    }
+    let cfg = crate::db::config();
+    if cfg.pg_url.is_none() {
+        return err_resp(StatusCode::BAD_REQUEST, "当前已在使用 SQLite");
+    }
+    if cfg.source == "env" {
+        return err_resp(
+            StatusCode::BAD_REQUEST,
+            "PostgreSQL 由 DATABASE_URL 环境变量指定，请移除该变量后重启",
+        );
+    }
+    match crate::db::remove_db_url_file() {
+        Ok(()) => {
+            log_op(
+                &st,
+                &u.username,
+                &addr.ip().to_string(),
+                "db_rollback",
+                "sqlite",
+            )
+            .await;
+            jresp(
+                StatusCode::OK,
+                json!({ "ok": true, "restart_required": true }),
+            )
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
 async fn presence_list(
     Extension(st): Extension<Arc<ApiState>>,
     headers: HeaderMap,
@@ -7445,7 +7650,7 @@ async fn presence_list(
         .and_then(|s| s.parse().ok())
         .unwrap_or(50)
         .clamp(1, 200);
-    let total: i64 = sqlx::query(
+    let total: i64 = crate::db::query(
         "select count(*) as c from device_presence where (?='' or device_id like ? or username like ?) and (?='' or username=?)",
     )
     .bind(&kw)
@@ -7458,7 +7663,7 @@ async fn presence_list(
     .ok()
     .and_then(|r| r.try_get("c").ok())
     .unwrap_or(0);
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select id, device_id, username, event, ts from device_presence where (?='' or device_id like ? or username like ?) and (?='' or username=?) order by id desc limit ? offset ?",
     )
     .bind(&kw)
@@ -7521,7 +7726,7 @@ async fn op_log_list(
         .and_then(|s| s.parse().ok())
         .unwrap_or(50)
         .clamp(1, 200);
-    let total: i64 = sqlx::query(
+    let total: i64 = crate::db::query(
         "select count(*) as c from op_log where (?='' or username=?) and (?='' or action=?) and ts>=? and ts<=?",
     )
     .bind(&user_f)
@@ -7535,7 +7740,7 @@ async fn op_log_list(
     .ok()
     .and_then(|r| r.try_get("c").ok())
     .unwrap_or(0);
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select id, ts, username, ip, action, detail from op_log where (?='' or username=?) and (?='' or action=?) and ts>=? and ts<=? order by id desc limit ? offset ?",
     )
     .bind(&user_f)
@@ -7583,7 +7788,7 @@ async fn op_log_clear(
     if !u.is_admin {
         return forbidden();
     }
-    if let Err(e) = sqlx::query("delete from op_log").execute(&st.pool).await {
+    if let Err(e) = crate::db::query("delete from op_log").execute(&st.pool).await {
         return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
     log_op(&st, &u.username, &addr.ip().to_string(), "oplog_clear", "").await;
@@ -9532,7 +9737,7 @@ async fn do_generate(
         .await
         .map_err(|e| e.to_string())?;
     let token = rand_hex(16);
-    sqlx::query(
+    crate::db::query(
         "insert into gen_clients(filename, token, label, created_by, created_at) values(?, ?, ?, ?, ?)",
     )
     .bind(&filename)
@@ -9708,13 +9913,13 @@ async fn gen_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap) -
         None => return unauthorized(),
     };
     let rows = if u.is_admin {
-        sqlx::query(
+        crate::db::query(
             "select id, filename, token, label, created_by, created_at from gen_clients order by id desc",
         )
         .fetch_all(&st.pool)
         .await
     } else {
-        sqlx::query(
+        crate::db::query(
             "select id, filename, token, label, created_by, created_at from gen_clients where created_by=? order by id desc",
         )
         .bind(&u.username)
@@ -9753,7 +9958,7 @@ async fn gen_delete(
         Some(u) => u,
         None => return unauthorized(),
     };
-    let row = sqlx::query("select filename, created_by from gen_clients where id=?")
+    let row = crate::db::query("select filename, created_by from gen_clients where id=?")
         .bind(id)
         .fetch_optional(&st.pool)
         .await
@@ -9770,7 +9975,7 @@ async fn gen_delete(
     if let Ok(f) = row.try_get::<String, _>("filename") {
         let _ = tokio::fs::remove_file(st.clients_dir.join(f)).await;
     }
-    match sqlx::query("delete from gen_clients where id=?")
+    match crate::db::query("delete from gen_clients where id=?")
         .bind(id)
         .execute(&st.pool)
         .await
@@ -9803,7 +10008,7 @@ async fn download(
     if filename.contains('/') || filename.contains('\\') || filename.contains("..") {
         return err_resp(StatusCode::NOT_FOUND, "文件不存在");
     }
-    let row = sqlx::query("select id from gen_clients where token=? and filename=?")
+    let row = crate::db::query("select id from gen_clients where token=? and filename=?")
         .bind(&token)
         .bind(&filename)
         .fetch_optional(&st.pool)
@@ -10569,7 +10774,7 @@ fn node_in_rotation_with(
     })
 }
 
-fn relay_node_summary(r: &sqlx::sqlite::SqliteRow, now_ts: i64) -> Value {
+fn relay_node_summary(r: &crate::db::DbRow, now_ts: i64) -> Value {
     let last_hb = r.try_get::<i64, _>("last_heartbeat").unwrap_or(0);
     json!({
         "id": r.try_get::<i64, _>("id").unwrap_or(0),
@@ -10624,7 +10829,7 @@ async fn relay_challenge(
             );
         }
     }
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select used_at, expires_at from relay_reg_tokens where token_id=?",
     )
     .bind(&token_id)
@@ -10682,7 +10887,7 @@ async fn relay_register(
         );
     }
     // 2. Look up the grant.
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select link_key, used_at, expires_at, created_by from relay_reg_tokens where token_id=?",
     )
     .bind(&token_id)
@@ -10728,7 +10933,7 @@ async fn relay_register(
     let agent_version = agent_version.chars().take(32).collect::<String>();
     let last_ip = peer_ip_string(addr.ip());
     let config = relay_default_config();
-    let ins = sqlx::query(
+    let ins = crate::db::query(
         "insert into relay_nodes(name, address, last_ip, link_key, key_delivered, registered_at, agent_version, config_json, config_version, created_by) values(?, ?, ?, ?, 1, ?, ?, ?, 1, ?) returning id",
     )
     .bind(if name.is_empty() { "relay" } else { &name })
@@ -10757,7 +10962,7 @@ async fn relay_register(
         );
     }
     if name.is_empty() {
-        let _ = sqlx::query("update relay_nodes set name=? where id=?")
+        let _ = crate::db::query("update relay_nodes set name=? where id=?")
             .bind(format!("relay-{node_id}"))
             .bind(node_id)
             .execute(&st.pool)
@@ -10776,7 +10981,7 @@ async fn relay_register(
     let (bn, bd) = match sealed {
         Some(x) => x,
         None => {
-            let _ = sqlx::query("delete from relay_nodes where id=?")
+            let _ = crate::db::query("delete from relay_nodes where id=?")
                 .bind(node_id)
                 .execute(&st.pool)
                 .await;
@@ -10787,7 +10992,7 @@ async fn relay_register(
         }
     };
     // 7. Consume the grant.
-    let _ = sqlx::query("update relay_reg_tokens set used_at=?, used_by=? where token_id=?")
+    let _ = crate::db::query("update relay_reg_tokens set used_at=?, used_by=? where token_id=?")
         .bind(t)
         .bind(node_id)
         .bind(&token_id)
@@ -10830,7 +11035,7 @@ async fn relay_heartbeat(
             json!({ "ok": false, "error": "请求不完整", "revoked": false }),
         );
     }
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select link_key, config_json, config_version, pending_command from relay_nodes where id=?",
     )
     .bind(node_id)
@@ -10955,7 +11160,7 @@ async fn relay_heartbeat(
     // An old agent sends no public_ip (or an empty one): the
     // coalesce(nullif(...)) keeps the stored value instead of
     // wiping it, so a mixed old/new fleet never loses the address.
-    let _ = sqlx::query(
+    let _ = crate::db::query(
         "update relay_nodes set last_heartbeat=?, last_ip=?, public_ip=coalesce(nullif(?,''),public_ip), agent_version=?, hbbr_version=?, hbbr_running=?, hbbr_started_at=?, listen_port=?, sessions=?, total_kbps=?, applied_version=?, pending_command=? where id=?",
     )
     .bind(t)
@@ -11013,7 +11218,7 @@ async fn relay_register_page(
         "missing"
     } else {
         let tid = relay_token_id(&token);
-        match sqlx::query("select used_at, expires_at from relay_reg_tokens where token_id=?")
+        match crate::db::query("select used_at, expires_at from relay_reg_tokens where token_id=?")
             .bind(&tid)
             .fetch_optional(&st.pool)
             .await
@@ -11079,7 +11284,7 @@ async fn relays_reg_token_create(
     let token_id = relay_token_id(&token);
     let t = now();
     let expires_at = t + hours * 3600;
-    if let Err(e) = sqlx::query(
+    if let Err(e) = crate::db::query(
         "insert into relay_reg_tokens(token_id, link_key, label, created_by, created_at, expires_at) values(?, ?, ?, ?, ?, ?)",
     )
     .bind(&token_id)
@@ -11109,7 +11314,7 @@ async fn relays_reg_tokens_list(
     if let Err(r) = relay_admin(&st, &headers).await {
         return r;
     }
-    let rows = sqlx::query(
+    let rows = crate::db::query(
         "select token_id, label, created_by, created_at, expires_at, used_at, used_by from relay_reg_tokens order by created_at desc",
     )
     .fetch_all(&st.pool)
@@ -11144,7 +11349,7 @@ async fn relays_reg_token_revoke(
     if let Err(r) = relay_admin(&st, &headers).await {
         return r;
     }
-    match sqlx::query("delete from relay_reg_tokens where token_id=?")
+    match crate::db::query("delete from relay_reg_tokens where token_id=?")
         .bind(&token_id)
         .execute(&st.pool)
         .await
@@ -11159,7 +11364,7 @@ async fn relays_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
     if let Err(r) = relay_admin(&st, &headers).await {
         return r;
     }
-    let rows = sqlx::query("select * from relay_nodes order by id desc")
+    let rows = crate::db::query("select * from relay_nodes order by id desc")
         .fetch_all(&st.pool)
         .await;
     let rows = match rows {
@@ -11179,7 +11384,7 @@ async fn relays_detail(
     if let Err(r) = relay_admin(&st, &headers).await {
         return r;
     }
-    let row = sqlx::query("select * from relay_nodes where id=?")
+    let row = crate::db::query("select * from relay_nodes where id=?")
         .bind(id)
         .fetch_optional(&st.pool)
         .await;
@@ -11252,7 +11457,7 @@ async fn relays_rotation(
         Some(b) => b,
         None => return err_resp(StatusCode::BAD_REQUEST, "参数 in_rotation 缺失或无效"),
     };
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select address, last_ip, public_ip, listen_port, config_json, rotation_entry from relay_nodes where id=?",
     )
     .bind(id)
@@ -11320,7 +11525,7 @@ async fn relays_rotation(
         {
             let in_file = in_file.clone();
             if in_file != stored {
-                if let Err(e) = sqlx::query("update relay_nodes set rotation_entry=? where id=?")
+                if let Err(e) = crate::db::query("update relay_nodes set rotation_entry=? where id=?")
                     .bind(&in_file)
                     .bind(id)
                     .execute(&st.pool)
@@ -11343,7 +11548,7 @@ async fn relays_rotation(
             Ok(r) => r,
             Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e),
         };
-        if let Err(e) = sqlx::query("update relay_nodes set rotation_entry=? where id=?")
+        if let Err(e) = crate::db::query("update relay_nodes set rotation_entry=? where id=?")
             .bind(&entry)
             .bind(id)
             .execute(&st.pool)
@@ -11375,7 +11580,7 @@ async fn relays_rotation(
             Ok(r) => r,
             Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e),
         };
-        if let Err(e) = sqlx::query("update relay_nodes set rotation_entry='' where id=?")
+        if let Err(e) = crate::db::query("update relay_nodes set rotation_entry='' where id=?")
             .bind(id)
             .execute(&st.pool)
             .await
@@ -11407,7 +11612,7 @@ async fn relays_delete(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let row = sqlx::query(
+    let row = crate::db::query(
         "select address, last_ip, public_ip, listen_port, config_json, rotation_entry from relay_nodes where id=?",
     )
     .bind(id)
@@ -11431,7 +11636,7 @@ async fn relays_delete(
         &row.try_get::<String, _>("last_ip").unwrap_or_default(),
     )
     .map(|h| build_rotation_entry(&h, port));
-    match sqlx::query("delete from relay_nodes where id=?")
+    match crate::db::query("delete from relay_nodes where id=?")
         .bind(id)
         .execute(&st.pool)
         .await
@@ -11510,7 +11715,7 @@ async fn relays_config(
         Ok(c) => c,
         Err(e) => return err_resp(StatusCode::BAD_REQUEST, &e),
     };
-    let row = sqlx::query("select config_version from relay_nodes where id=?")
+    let row = crate::db::query("select config_version from relay_nodes where id=?")
         .bind(id)
         .fetch_optional(&st.pool)
         .await;
@@ -11519,7 +11724,7 @@ async fn relays_config(
         Ok(None) => return err_resp(StatusCode::NOT_FOUND, "中继节点不存在"),
         Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-    match sqlx::query("update relay_nodes set config_json=?, config_version=? where id=?")
+    match crate::db::query("update relay_nodes set config_json=?, config_version=? where id=?")
         .bind(cfg.to_string())
         .bind(cur + 1)
         .bind(id)
@@ -11546,7 +11751,7 @@ async fn relays_restart(
     if let Err(r) = relay_admin(&st, &headers).await {
         return r;
     }
-    match sqlx::query("update relay_nodes set pending_command='restart' where id=?")
+    match crate::db::query("update relay_nodes set pending_command='restart' where id=?")
         .bind(id)
         .execute(&st.pool)
         .await
@@ -11672,6 +11877,10 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
             .route("/api/tokens/:id/calls", get(token_calls))
             .route("/api/admin/token-calls", get(admin_token_calls))
             .route("/api/admin/settings", get(settings_get).post(settings_post))
+            .route("/api/admin/database", get(database_get))
+            .route("/api/admin/database/test", post(database_test))
+            .route("/api/admin/database/migrate", post(database_migrate))
+            .route("/api/admin/database/rollback", post(database_rollback))
             .route("/api/admin/op-log", get(op_log_list).delete(op_log_clear))
             .route("/api/presence", get(presence_list))
             .route("/api/admin/server-log", get(server_log))
@@ -12624,7 +12833,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 2, 1));
+        assert_eq!(current_pro_version(), (1, 0, 3, 1));
     }
 
     #[test]
@@ -13651,8 +13860,8 @@ mod tests {
             .block_on(f)
     }
 
-    async fn v39_count(pool: &SqlitePool, sql: &str, username: &str) -> i64 {
-        sqlx::query(sql)
+    async fn v39_count(pool: &crate::db::DbPool, sql: &str, username: &str) -> i64 {
+        crate::db::query(sql)
             .bind(username)
             .fetch_one(pool)
             .await
@@ -13948,7 +14157,7 @@ mod tests {
             assert!(body.is_empty(), "body was {:?}", String::from_utf8_lossy(&body));
             let n = v39_count(&st.pool, "select count(*) as c from audit_conn where nonce=?", "n-1").await;
             assert_eq!(n, 1);
-            let row = sqlx::query("select action, ip, conn_id from audit_conn where nonce=?")
+            let row = crate::db::query("select action, ip, conn_id from audit_conn where nonce=?")
                 .bind("n-1")
                 .fetch_one(&st.pool)
                 .await
@@ -14075,7 +14284,7 @@ mod tests {
             assert!(b.is_empty());
             let n = v39_count(&st.pool, "select count(*) as c from audit_file where nonce=?", "f-1").await;
             assert_eq!(n, 1);
-            let row = sqlx::query("select peer_id, typ, path, is_file, info from audit_file where nonce=?")
+            let row = crate::db::query("select peer_id, typ, path, is_file, info from audit_file where nonce=?")
                 .bind("f-1")
                 .fetch_one(&st.pool)
                 .await
@@ -14139,7 +14348,7 @@ mod tests {
             .to_string();
             let (s, _, _) = audit_resp(audit_alarm_post(Extension(st.clone()), wl).await).await;
             assert_eq!(s, StatusCode::OK);
-            let row = sqlx::query("select typ, conn_audit_ref from audit_alarm where nonce=?")
+            let row = crate::db::query("select typ, conn_audit_ref from audit_alarm where nonce=?")
                 .bind("al-2")
                 .fetch_one(&st.pool)
                 .await
@@ -14304,7 +14513,7 @@ mod tests {
             v40_seed_device(&st, "111", "dXV1aWQx", Some("alice")).await;
             // Seed LIMIT+1 file rows directly (nonce-unique).
             for i in 0..(AUDIT_EXPORT_LIMIT + 1) {
-                sqlx::query("insert into audit_file(nonce, device_id, conn_id, typ, info, received_at) values(?, '111', 1, 0, '{}', ?)")
+                crate::db::query("insert into audit_file(nonce, device_id, conn_id, typ, info, received_at) values(?, '111', 1, 0, '{}', ?)")
                     .bind(format!("bulk-{i}"))
                     .bind(now())
                     .execute(&st.pool)
@@ -14676,7 +14885,7 @@ mod tests {
     // ---------------- v43: audit reaping + relay inference (issue #11) --------
 
     async fn v43_seed_audit(
-        pool: &SqlitePool,
+        pool: &crate::db::DbPool,
         device: &str,
         uuid: &str,
         conn: i64,
@@ -14685,7 +14894,7 @@ mod tests {
         ip: &str,
         at: i64,
     ) {
-        sqlx::query(
+        crate::db::query(
             "insert into audit_conn(nonce, device_id, device_uuid, conn_id, session_id, action, ip, received_at) values(?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(nonce)
@@ -14701,8 +14910,8 @@ mod tests {
         .expect("seed audit");
     }
 
-    async fn v43_seed_stale(pool: &SqlitePool, device: &str, conn: i64, ended_at: i64) {
-        sqlx::query(
+    async fn v43_seed_stale(pool: &crate::db::DbPool, device: &str, conn: i64, ended_at: i64) {
+        crate::db::query(
             "insert or ignore into audit_session_close(device_id, conn_id, ended_at, reason) values(?, ?, ?, 'stale')",
         )
         .bind(device)
@@ -14713,8 +14922,8 @@ mod tests {
         .expect("seed stale");
     }
 
-    async fn v43_stale_count(pool: &SqlitePool, device: &str, conn: i64) -> i64 {
-        sqlx::query("select count(*) as c from audit_session_close where device_id=? and conn_id=?")
+    async fn v43_stale_count(pool: &crate::db::DbPool, device: &str, conn: i64) -> i64 {
+        crate::db::query("select count(*) as c from audit_session_close where device_id=? and conn_id=?")
             .bind(device)
             .bind(conn)
             .fetch_one(pool)
@@ -14724,8 +14933,8 @@ mod tests {
             .unwrap_or(-1)
     }
 
-    async fn v43_close_count(pool: &SqlitePool, device: &str, conn: i64) -> i64 {
-        sqlx::query(
+    async fn v43_close_count(pool: &crate::db::DbPool, device: &str, conn: i64) -> i64 {
+        crate::db::query(
             "select count(*) as c from audit_conn where device_id=? and conn_id=? and action='close'",
         )
         .bind(device)
@@ -14737,8 +14946,8 @@ mod tests {
         .unwrap_or(-1)
     }
 
-    async fn v43_set_last_seen(pool: &SqlitePool, device: &str, at: i64) {
-        sqlx::query("update devices set last_seen=? where device_id=?")
+    async fn v43_set_last_seen(pool: &crate::db::DbPool, device: &str, at: i64) {
+        crate::db::query("update devices set last_seen=? where device_id=?")
             .bind(at)
             .bind(device)
             .execute(pool)
@@ -14827,7 +15036,7 @@ mod tests {
             assert_eq!(rows[0].closed_by, None);
             // And a stale record that postdates the last event DOES
             // apply (same setup, reaped after the last event).
-            sqlx::query("update audit_session_close set ended_at=? where device_id=? and conn_id=?")
+            crate::db::query("update audit_session_close set ended_at=? where device_id=? and conn_id=?")
                 .bind(t - 30)
                 .bind("111")
                 .bind(7)
@@ -14917,7 +15126,7 @@ mod tests {
             let (st, path) = v39_test_state("v43-store").await;
             v40_seed_device(&st, "111", "dXV1aWQx", Some("alice")).await;
             // Fresh rows carry the migration default.
-            let row = sqlx::query("select conns, conns_updated_at from devices where device_id=?")
+            let row = crate::db::query("select conns, conns_updated_at from devices where device_id=?")
                 .bind("111")
                 .fetch_one(&st.pool)
                 .await
@@ -14926,7 +15135,7 @@ mod tests {
             assert_eq!(row.try_get::<i64, _>("conns_updated_at").unwrap_or(-1), 0);
             let t = now();
             store_heartbeat_conns(&st.pool, "111", "dXV1aWQx", &[7, 8], t).await;
-            let row = sqlx::query("select conns, conns_updated_at from devices where device_id=?")
+            let row = crate::db::query("select conns, conns_updated_at from devices where device_id=?")
                 .bind("111")
                 .fetch_one(&st.pool)
                 .await
@@ -15509,8 +15718,8 @@ mod tests {
         (status, v)
     }
 
-    async fn v44_token_name(pool: &SqlitePool, id: i64) -> String {
-        sqlx::query("select name from api_tokens where id=?")
+    async fn v44_token_name(pool: &crate::db::DbPool, id: i64) -> String {
+        crate::db::query("select name from api_tokens where id=?")
             .bind(id)
             .fetch_one(pool)
             .await
@@ -15848,7 +16057,7 @@ mod tests {
         id: &str,
         uuid: &str,
     ) -> Option<(Option<String>, String, i64, String)> {
-        let row = sqlx::query(
+        let row = crate::db::query(
             "select username, owner_source, last_seen, hostname from devices where device_id=? and uuid=?",
         )
         .bind(id)
@@ -15866,7 +16075,7 @@ mod tests {
 
     async fn v501_api_token(st: &Arc<ApiState>, username: &str) -> String {
         let token = format!("rdt_{}", rand_hex(16));
-        sqlx::query(
+        crate::db::query(
             "insert into api_tokens(username, name, token_hash, created_at) values(?, 'test', ?, ?)",
         )
         .bind(username)
@@ -15966,7 +16175,7 @@ mod tests {
             create_user(&st.pool, "admin", "admin123").await.expect("admin");
             create_user(&st.pool, "alice", "alice123").await.expect("alice");
             create_user(&st.pool, "bob", "bob12345").await.expect("bob");
-            sqlx::query("update users set disabled=1 where username='bob'")
+            crate::db::query("update users set disabled=1 where username='bob'")
                 .execute(&st.pool)
                 .await
                 .expect("disable bob");
@@ -16052,7 +16261,7 @@ mod tests {
             create_user(&st.pool, "alice", "alice123").await.expect("alice");
             create_user(&st.pool, "bob", "bob12345").await.expect("bob");
             create_user(&st.pool, "carol", "carol123").await.expect("carol");
-            sqlx::query("update users set disabled=1 where username='carol'")
+            crate::db::query("update users set disabled=1 where username='carol'")
                 .execute(&st.pool)
                 .await
                 .expect("disable carol");
@@ -16164,26 +16373,20 @@ mod tests {
             ));
             let _ = std::fs::remove_file(&path);
             // Pre-v50.1 devices table (no owner_source column).
-            let mut opts = SqliteConnectOptions::new()
-                .filename(&path)
-                .create_if_missing(true);
-            opts.log_statements(log::LevelFilter::Off);
-            let pool = SqlitePoolOptions::new()
-                .max_connections(1)
-                .connect_with(opts)
+            let pool = crate::db::connect_sqlite(path.to_str().unwrap_or(""), false, true, 1)
                 .await
                 .expect("old db");
-            sqlx::query("create table devices(device_id text not null, uuid text not null, username text, hostname text not null default '', os text not null default '', os_username text not null default '', version text not null default '', last_seen integer not null, sysinfo text not null default '', primary key(device_id, uuid))")
+            crate::db::query("create table devices(device_id text not null, uuid text not null, username text, hostname text not null default '', os text not null default '', os_username text not null default '', version text not null default '', last_seen integer not null, sysinfo text not null default '', primary key(device_id, uuid))")
                 .execute(&pool)
                 .await
                 .expect("old schema");
-            sqlx::query("insert into devices(device_id, uuid, username, last_seen) values('111', 'uuid1', 'alice', 1)")
+            crate::db::query("insert into devices(device_id, uuid, username, last_seen) values('111', 'uuid1', 'alice', 1)")
                 .execute(&pool)
                 .await
                 .expect("old row");
             pool.close().await;
             let pool = init_db(path.to_str().unwrap_or("")).await.expect("init_db");
-            let row = sqlx::query("select username, owner_source from devices where device_id='111'")
+            let row = crate::db::query("select username, owner_source from devices where device_id='111'")
                 .fetch_one(&pool)
                 .await
                 .expect("migrated row");
@@ -16197,17 +16400,18 @@ mod tests {
     // ---- API key call records ----
 
     async fn insert_test_token(st: &Arc<ApiState>, username: &str, name: &str, raw: &str) -> i64 {
-        sqlx::query(
-            "insert into api_tokens(username, name, token_hash, created_at) values(?, ?, ?, ?)",
+        crate::db::query(
+            "insert into api_tokens(username, name, token_hash, created_at) values(?, ?, ?, ?) returning id",
         )
         .bind(username)
         .bind(name)
         .bind(sha256_hex(raw.as_bytes()))
         .bind(now())
-        .execute(&st.pool)
+        .fetch_one(&st.pool)
         .await
         .expect("insert token")
-        .last_insert_rowid()
+        .try_get::<i64, _>("id")
+        .unwrap_or(0)
     }
 
     async fn raw_http(port: u16, req: &str) -> String {
@@ -16276,7 +16480,7 @@ mod tests {
             )
             .await;
             server.abort();
-            let rows = sqlx::query(
+            let rows = crate::db::query(
                 "select token_id, token_name, username, method, path, status, ip, user_agent from api_call_log order by id",
             )
             .fetch_all(&st.pool)
@@ -16333,7 +16537,7 @@ mod tests {
                 .await
                 .expect("create alice");
             let tid = insert_test_token(&st, "bob", "ci-bot", "rdt_bobsecret").await;
-            sqlx::query(
+            crate::db::query(
                 "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, 'ci-bot', 'bob', 'GET', '/api/devices', 200, '127.0.0.1', 3, '')",
             )
             .bind(now())
@@ -16394,7 +16598,7 @@ mod tests {
         v39_block(async {
             let (st, path) = v39_test_state("apicallclean").await;
             for (ts, p) in [(now() - 100 * 86_400, "/old"), (now(), "/new")] {
-                sqlx::query(
+                crate::db::query(
                     "insert into api_call_log(ts, token_id, token_name, username, method, path, status) values(?, 1, 'k', 'bob', 'GET', ?, 200)",
                 )
                 .bind(ts)
@@ -16404,7 +16608,7 @@ mod tests {
                 .expect("insert call");
             }
             cleanup_op_log(&st).await;
-            let left: Vec<String> = sqlx::query("select path from api_call_log")
+            let left: Vec<String> = crate::db::query("select path from api_call_log")
                 .fetch_all(&st.pool)
                 .await
                 .expect("rows")
@@ -16458,7 +16662,7 @@ mod tests {
             )
             .await
             .expect("carol");
-            let groups: Vec<String> = sqlx::query(
+            let groups: Vec<String> = crate::db::query(
                 "select g.name as n from user_group_members m join user_groups g on g.id=m.group_id where m.username='carol'",
             )
             .fetch_all(&st.pool)
@@ -16471,7 +16675,7 @@ mod tests {
             sso_provision(&st, "carol", "ldap", false, true, Some(vec![]), &targets)
                 .await
                 .expect("carol sync off");
-            let n: i64 = sqlx::query(
+            let n: i64 = crate::db::query(
                 "select count(*) as c from user_group_members where username='carol'",
             )
             .fetch_one(&st.pool)

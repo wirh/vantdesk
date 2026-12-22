@@ -122,14 +122,17 @@ Use the corresponding configured ports if you changed `PORT`.
 
 ## Database
 
-At runtime the database location comes from **`DB_URL`** (default
-`./db_v2.sqlite3`). If unset, `hbbs` creates the SQLite file in its working
-directory.
+By default the server uses SQLite files in its working directory
+(`api_v1.sqlite3` for accounts, `db_v2.sqlite3` for the peer registry;
+`DB_URL` can relocate the peer file). No configuration is needed.
 
-> **Do not confuse `DB_URL` with `DATABASE_URL`.** The `DATABASE_URL` entry in
-> the repository's `.env` is used **only at compile time** by `sqlx` to check SQL
-> queries; it is **not** read by the running server. Setting `DATABASE_URL` on a
-> running server has no effect — use `DB_URL`.
+PostgreSQL is optional (v1.0.3+). Either migrate from the console
+(Server Settings → Database → one-click migration, which writes a
+`database.url` file next to the server binary), or set
+**`DATABASE_URL`** to a `postgres://user:password@host:5432/dbname` URL
+before starting the server. `DATABASE_URL` takes precedence over
+`database.url`. With PostgreSQL active, account and peer tables live in
+that one database and the SQLite files are no longer used.
 
 ---
 
