@@ -81,10 +81,12 @@ jobs:
           # and point .env at it. The schema is extracted from the DDL in
           # src/database.rs, so it cannot drift from the app's schema.
           src = open('src/database.rs').read()
-          m = re.search(r'sqlx::query!\(\s*"(.*?)"\s*\)', src, re.S)
-          assert m, 'DDL not found in src/database.rs'
+          stmts = re.findall(
+              r'"((?:create table|create unique index|create index)[^"]*)"', src)
+          assert stmts, 'DDL not found in src/database.rs'
           db = sqlite3.connect('db_v2.sqlite3')
-          db.executescript(m.group(1))
+          for stmt in stmts:
+              db.execute(re.sub(r'\\\s+', ' ', stmt))
           db.commit()
           db.close()
           open('.env', 'w').write('DATABASE_URL=sqlite:db_v2.sqlite3\n')
