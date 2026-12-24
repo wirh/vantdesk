@@ -16858,12 +16858,22 @@ mod tests {
             )
             .await;
             server.abort();
-            let rows = crate::db::query(
-                "select token_id, token_name, username, method, path, status, ip, user_agent from api_call_log order by id",
-            )
-            .fetch_all(&st.pool)
-            .await
-            .expect("call rows");
+            // Recording happens in middleware after the response; on a
+            // slow CI runner the last row can land after the client saw
+            // the reply, so poll briefly instead of reading once.
+            let mut rows = Vec::new();
+            for _ in 0..50 {
+                rows = crate::db::query(
+                    "select token_id, token_name, username, method, path, status, ip, user_agent from api_call_log order by id",
+                )
+                .fetch_all(&st.pool)
+                .await
+                .expect("call rows");
+                if rows.len() >= 3 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
             assert_eq!(rows.len(), 3, "only valid-key calls recorded");
             let first = &rows[0];
             assert_eq!(first.try_get::<i64, _>("token_id").unwrap_or(0), tid);
