@@ -4,10 +4,10 @@ Based on the official open-source rustdesk-server (hbbs/hbbr 1.1.17), with addit
 
 - **Account system**: user registration/login; the official RustDesk client can log in directly with an account
 - **Web admin console**: user management, device list, API Token, server settings
-- **Client generation**: one click in the console generates a Windows client installer pre-bound to this server; the client UI does not show the server address or key, and a shareable download link is provided after generation
+- **Client generation**: one click in the console generates a Windows client pre-bound to this server — install mode by default (double-click installs and writes the configuration), with a shareable download link after generation
 - **Integrated Token**: call admin APIs with `Authorization: Bearer rdt_...`
 
-The database stays the official SQLite (device DB `db_v2.sqlite3` + account DB `api_v1.sqlite3`).
+The database is SQLite by default (device DB `db_v2.sqlite3` + account DB `api_v1.sqlite3`, in WAL mode; back up the matching `-wal` / `-shm` files together with them, or copy while the server is stopped), with one-click migration to PostgreSQL from Server Settings.
 
 **Platform requirements**: the prebuilt packages are built on Ubuntu 24.04 (glibc 2.39) and need a system with glibc ≥ 2.39 (Ubuntu 24.04 / Debian 13, etc.). On older systems, build from the included source package: install Rust on the target machine, enter the source directory and run `cargo build --release`; the binaries land in `target/release/{hbbs,hbbr}`.
 
@@ -182,7 +182,7 @@ Environment variable `TEST_HBBS=no`: skips hbbs's self-connection test at startu
 ## Working with the Official Client
 
 - Users who already have the official client installed: in the client, go to "Settings → Network → ID/Relay Server", enter this server's address, enter the server's public key as the key (the console's Server Settings page shows the contents of `id_ed25519.pub`, which the server reads automatically), and set the API server to `http://<public address>:21114`; they can then log in with an account.
-- The installer distributed via "Generate Client" is recommended: the configuration is pre-bound, no setup is needed, server and key information is not shown, and after login a policy pushed via heartbeat hides the server settings area (this behavior can be turned off in "Server Settings"). Regular users can also generate/download clients of their own in the console (they can only see and delete records they generated themselves); Server Settings, template download, and user management remain admin-only. Devices are automatically bound to their owning user via heartbeat after the client logs in with an account, and regular users can only see their own devices on the "Devices" page.
+- The installer distributed via "Generate Client" is recommended: the configuration is pre-bound and no setup is needed; install mode (the default) installs on double-click and writes the configuration, portable mode runs directly without installing. Regular users can also generate/download clients of their own in the console (they can only see and delete records they generated themselves); Server Settings, template download, and user management remain admin-only. Devices are automatically bound to their owning user via heartbeat after the client logs in with an account, and regular users can only see their own devices on the "Devices" page.
 
 ## v5 fix: 1.5.0 client remote-control handshake timeout
 
@@ -347,7 +347,7 @@ Environment variable `TEST_HBBS=no`: skips hbbs's self-connection test at startu
 ## v26: Console switch "Allow remote configuration changes" (uniform push via heartbeat)
 
 - Background (2026-11-01, user): the official client by default doesn't let the controller operate the controlled side's RustDesk client window (main UI, settings), and going to each controlled machine locally to tick "Allow remote configuration changes" is tedious; it was requested as a console switch managed centrally.
-- Implementation: Server Settings gains a switch `allow_remote_config` (**off by default**). The heartbeat response's strategy.config_options adds `allow-remote-config-modification: Y/N` alongside the existing hide-server-settings, on the same push pipeline as "Hide Server Settings": the client merges it automatically on its 15-second heartbeat, no restart and no client reinstall needed; changing the switch automatically advances the policy timestamp, so the client refreshes on the next beat. Source-verified (official client 1.5.0): the client sets no whitelist on pushed tables, and the key it reads to block remote input is exactly this one.
+- Implementation: Server Settings gains a switch `allow_remote_config` (**off by default**). The heartbeat response's strategy.config_options adds `allow-remote-config-modification: Y/N`: the client merges it automatically on its 15-second heartbeat, no restart and no client reinstall needed; changing the switch automatically advances the policy timestamp, so the client refreshes on the next beat. Source-verified (official client 1.5.0): the client sets no whitelist on pushed tables, and the key it reads to block remote input is exactly this one.
 - Scope and trade-offs: the policy is global and doesn't distinguish per device (a client that manually changed this setting locally keeps its local setting; what's pushed is the default). Once enabled, anyone who can connect to a machine can change its RustDesk configuration (change the password, change security options), so it's off by default — only turn it on when your own devices need remote maintenance of their clients.
 - Console location: below "Allow open registration" on the Server Settings page, a new checkbox "Allow remote configuration changes (pushed to all clients via heartbeat)".
 - Upgrade: stop the service → replace hbbs only (hbbr and startup scripts unchanged) → start.

@@ -13,6 +13,13 @@ name: build
 # move latest and the :vN major manifest; preview tags
 # (v1.0.1-preview) only get their version tag. workflow_dispatch runs
 # push only a throwaway ci-test tag to GHCR, never latest.
+#
+# Test gate: the test job (cargo test + Go vet/test) runs on every
+# branch push, pull request, tag push and manual dispatch. The build
+# job needs it, so a failing test blocks the binary/Docker/release
+# jobs behind it. Branch pushes and pull requests run ONLY the test
+# job: build is gated to tag pushes and workflow_dispatch, and every
+# publish job sits behind build via needs.
 
 permissions:
   contents: read
@@ -20,7 +27,10 @@ permissions:
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
+    branches:
+      - '**'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-preview'
@@ -38,10 +48,85 @@ env:
   
 jobs:
 
+  # test gate: runs on branch pushes, pull requests, tag pushes and
+  # manual dispatch; build needs it, so failures block publishing.
+  test:
+
+    name: Test - cargo + go
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Install toolchain
+        uses: actions-rs/toolchain@v1
+        with:
+          # Same pin as rust-toolchain.toml / the build job: sqlx-core
+          # 0.6 postgres code does not compile on rustc 1.100.
+          toolchain: "1.99.1"
+          override: true
+          default: true
+          profile: minimal
+
+      - name: Create compile-time SQLite database
+        # Same step as the build job: the sqlx query!/query_as! macros
+        # type-check against a live database at compile time, so the
+        # lib tests need it too. Schema is extracted from the DDL in
+        # src/database.rs, so it cannot drift from the app's schema.
+        run: |
+          python3 - <<'PYEOF'
+          import re, sqlite3
+          src = open('src/database.rs').read()
+          stmts = re.findall(
+              r'"((?:create table|create unique index|create index)[^"]*)"', src)
+          assert stmts, 'DDL not found in src/database.rs'
+          db = sqlite3.connect('db_v2.sqlite3')
+          for stmt in stmts:
+              db.execute(re.sub(r'\\\s+', ' ', stmt))
+          db.commit()
+          db.close()
+          open('.env', 'w').write('DATABASE_URL=sqlite:db_v2.sqlite3\n')
+          print('compile-time database ready')
+          PYEOF
+
+      - name: Cargo test (lib + hbbr)
+        run: cargo test --locked --lib --bin hbbr
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: relayagent/go.mod
+          cache-dependency-path: |
+            relayagent/go.sum
+            winservice/go.sum
+
+      - name: Go vet + test (relayagent)
+        working-directory: relayagent
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+          go test ./...
+
+      - name: Go vet (winservice)
+        # Windows service host, no test files: vet the windows build.
+        working-directory: winservice
+        run: GOOS=windows go vet ./...
+
   # binary build
   build:
 
     name: Build - ${{ matrix.job.name }}
+    # Publish path only: tag pushes and manual dispatch. Branch pushes
+    # and pull requests stop after the test job above.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    needs: test
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false

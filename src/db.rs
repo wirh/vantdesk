@@ -23,7 +23,7 @@ use sqlx::{
     any::{AnyArguments, AnyConnectOptions, AnyPoolOptions, AnyQueryResult, AnyRow},
     postgres::PgPoolOptions,
     query::Query,
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
     Any, ConnectOptions, Encode, Row, Type,
 };
 use std::{
@@ -172,7 +172,16 @@ pub async fn connect_sqlite(
     let mut opts = SqliteConnectOptions::new()
         .filename(path)
         .read_only(read_only)
-        .create_if_missing(create_if_missing);
+        .create_if_missing(create_if_missing)
+        // The API pool and the rendezvous checks write the same
+        // file from several connections; WAL plus a busy timeout
+        // keeps them from failing each other with "database is
+        // locked" under the rollback journal. Read-only pools skip
+        // the journal-mode pragma (they cannot change it anyway).
+        .busy_timeout(std::time::Duration::from_secs(5));
+    if !read_only {
+        opts = opts.journal_mode(SqliteJournalMode::Wal);
+    }
     opts.log_statements(log::LevelFilter::Off);
     let opts: AnyConnectOptions = opts.into();
     AnyPoolOptions::new()

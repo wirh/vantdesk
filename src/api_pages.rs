@@ -517,7 +517,7 @@ const I18N={zh:{
 'log.op_title':'操作日志','log.presence_title':'设备日志','log.presence_ph':'设备 ID / 用户名','log.event':'事件','log.user_ph':'账号','log.all_actions':'全部动作','log.clear':'清空','log.clear_confirm':'清空全部操作日志？删除不可恢复。','log.empty':'暂无记录','log.time':'时间','log.ip':'来源 IP','log.action':'动作','log.detail':'详情','log.srv_title':'服务端日志','log.srv_pick':'选择要查看的日志文件',
 'log.act.login_ok':'登录成功','log.act.login_fail':'登录失败','log.act.logout':'退出','log.act.change_password':'修改密码','log.act.reset_password':'重置密码','log.act.create_user':'新建用户','log.act.delete_user':'删除用户','log.act.settings_save':'修改设置','log.act.gen_client':'生成客户端','log.act.delete_gen_client':'删除生成记录','log.act.delete_token':'删除 API key','log.act.delete_relay':'删除中继节点','log.act.unlock':'解除锁定','log.act.oplog_clear':'清空操作日志','log.act.device_bind':'绑定设备','log.act.device_unbind':'解绑设备',
 'lock.title':'被锁定 IP 与账号','lock.empty':'当前没有被锁定的 IP 或账号','lock.kind':'类型','lock.kind_ip':'IP','lock.kind_account':'账号','lock.key':'IP / 账号','lock.until':'到期时间','lock.level':'锁定级别','lock.unlock':'解除锁定','lock.admin_only':'权限不足！',
-'lset.title':'登录失败锁定','lset.note':'锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。','lset.ip_title':'IP 锁定','lset.acct_title':'账号锁定','lset.priority':'● 优先','lset.fallback':'● 兜底','lset.view_locked':'查看被锁定 IP','lset.strategy':'锁定策略','lset.ip_first':'优先锁 IP（公网来源计 IP，内网来源计账号）','lset.both':'IP 与账号都计','lset.ip_en':'启用 IP 锁定','lset.ip_max':'IP 失败次数上限','lset.ip_secs':'IP 锁定时长（秒）','lset.acct_en':'启用账号锁定','lset.acct_max':'账号失败次数上限','lset.acct_secs':'账号锁定基础时长（秒，连续触发翻倍）','lset.window':'失败计数窗口（秒）','lset.retention':'操作日志保留天数（0 = 不自动清理）',
+'lset.title':'登录失败锁定','lset.note':'锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。','lset.ip_title':'IP 锁定','lset.acct_title':'账号锁定','lset.priority':'● 优先','lset.fallback':'● 兜底','lset.view_locked':'查看被锁定 IP','lset.strategy':'锁定策略','lset.ip_first':'优先锁 IP（公网来源计 IP，内网来源计账号）','lset.both':'IP 与账号都计','lset.ip_en':'启用 IP 锁定','lset.ip_max':'IP 失败次数上限','lset.ip_secs':'IP 锁定时长（秒）','lset.acct_en':'启用账号锁定','lset.acct_max':'账号失败次数上限','lset.acct_secs':'账号锁定基础时长（秒，连续触发翻倍）','lset.window':'失败计数窗口（秒）','lset.retention':'操作日志保留天数（0 = 不自动清理）','lset.unbound_retention':'未绑定设备保留天数（0 = 不自动清理）',
 'ov.users':'注册用户','ov.devices':'已绑定设备','ov.peers':'已注册终端（hbbs）','ov.relays':'已注册中继','ov.relays_online':'在线 {n}',
 'ov.stats':'统计','ov.st_today':'今天','ov.st_3d':'近 3 天','ov.st_7d':'近 7 天','ov.st_30d':'近 30 天','ov.st_conns':'连接次数','ov.st_dur':'连接时长','ov.st_files':'传输文件','ov.st_online':'在线率','ov.st_online_tip':'设备在线时长占已知时长的比例',
 'ov.load_fail':'概览加载失败，请刷新重试','ov.load_fail2':'概览加载失败：',
@@ -544,7 +544,8 @@ const I18N={zh:{
 'tok.calls_all':'全部调用记录','tok.calls_search_ph':'搜索账号 / key 名 / IP / 路径',
 'tok.method':'方法','tok.path':'路径','tok.duration':'耗时',
 'gen.title':'生成预绑定客户端',
-'gen.desc':'生成的安装包已内置本服务器地址与密钥（编码进文件名，界面不显示服务器与密钥设置）。把下载链接发给用户即可，用户安装后直接登录账号使用。',
+'gen.desc':'生成的客户端已内置本服务器地址与密钥（编码进文件名）。安装模式双击即覆盖安装并写入配置；便携模式双击直接运行、不安装。把下载链接发给用户即可。',
+'gen.mode':'模式','gen.mode_install':'安装模式（双击安装并写入配置）','gen.mode_portable':'便携模式（双击直接运行，不安装）',
 'gen.label':'备注（可选）','gen.label_ph':'如：公司办公电脑','gen.btn':'生成 Windows 客户端',
 'gen.file':'文件','gen.remark':'备注','gen.by':'生成者','gen.time':'生成时间',
 'gen.link':'下载链接',
@@ -571,7 +572,6 @@ const I18N={zh:{
 'set.api_label':'API 地址覆盖（可空，默认 http://公网地址:21114）','set.api_ph':'可空',
 'set.mirror_label':'GitHub 加速镜像（可空，内置加速镜像）',
 'set.mirror_ph':'如 https://gh-proxy.com',
-'set.hide':'在客户端隐藏服务器/密钥设置（通过心跳下发）',
 'set.allowreg':'允许开放注册（任何人可自助注册账号）',
 'set.allowreg_note':'关闭后仅管理员可建号；公网部署建议关闭。',
 'set.allowrc':'允许远程修改配置（通过心跳下发到所有客户端）',
@@ -748,7 +748,7 @@ const I18N={zh:{
 'log.op_title':'Operation Log','log.presence_title':'Device Log','log.presence_ph':'Device ID / username','log.event':'Event','log.user_ph':'Account','log.all_actions':'All actions','log.clear':'Clear','log.clear_confirm':'Clear the whole operation log? This cannot be undone.','log.empty':'No records','log.time':'Time','log.ip':'Source IP','log.action':'Action','log.detail':'Detail','log.srv_title':'Server Logs','log.srv_pick':'Pick a log file to view',
 'log.act.login_ok':'Login OK','log.act.login_fail':'Login failed','log.act.logout':'Logout','log.act.change_password':'Change password','log.act.reset_password':'Reset password','log.act.create_user':'Create user','log.act.delete_user':'Delete user','log.act.settings_save':'Save settings','log.act.gen_client':'Generate client','log.act.delete_gen_client':'Delete generated client','log.act.delete_token':'Delete API key','log.act.delete_relay':'Delete relay node','log.act.unlock':'Unlock','log.act.oplog_clear':'Clear operation log','log.act.device_bind':'Bind device','log.act.device_unbind':'Unbind device',
 'lock.title':'Locked IPs & Accounts','lock.empty':'No IPs or accounts are locked','lock.kind':'Type','lock.kind_ip':'IP','lock.kind_account':'Account','lock.key':'IP / Account','lock.until':'Locked Until','lock.level':'Level','lock.unlock':'Unlock','lock.admin_only':'Insufficient permissions!',
-'lset.title':'Login Failure Lockout','lset.note':'Order: lock the public IP first; only when no public IP is available (for example a private source address) is the account locked. Both kinds can be enabled and timed separately.','lset.ip_title':'IP Lockout','lset.acct_title':'Account Lockout','lset.priority':'● Priority','lset.fallback':'● Fallback','lset.view_locked':'View Locked IPs','lset.strategy':'Lockout strategy','lset.ip_first':'IP first (public sources count toward IP, private toward account)','lset.both':'Count both IP and account','lset.ip_en':'Enable IP lockout','lset.ip_max':'IP failure limit','lset.ip_secs':'IP lock duration (seconds)','lset.acct_en':'Enable account lockout','lset.acct_max':'Account failure limit','lset.acct_secs':'Account base lock duration (seconds, doubles on repeat)','lset.window':'Failure counting window (seconds)','lset.retention':'Operation log retention days (0 = never auto-clean)',
+'lset.title':'Login Failure Lockout','lset.note':'Order: lock the public IP first; only when no public IP is available (for example a private source address) is the account locked. Both kinds can be enabled and timed separately.','lset.ip_title':'IP Lockout','lset.acct_title':'Account Lockout','lset.priority':'● Priority','lset.fallback':'● Fallback','lset.view_locked':'View Locked IPs','lset.strategy':'Lockout strategy','lset.ip_first':'IP first (public sources count toward IP, private toward account)','lset.both':'Count both IP and account','lset.ip_en':'Enable IP lockout','lset.ip_max':'IP failure limit','lset.ip_secs':'IP lock duration (seconds)','lset.acct_en':'Enable account lockout','lset.acct_max':'Account failure limit','lset.acct_secs':'Account base lock duration (seconds, doubles on repeat)','lset.window':'Failure counting window (seconds)','lset.retention':'Operation log retention days (0 = never auto-clean)','lset.unbound_retention':'Unbound device retention days (0 = never auto-clean)',
 'ov.users':'Registered users','ov.devices':'Bound devices','ov.peers':'Registered endpoints (hbbs)','ov.relays':'Registered relays','ov.relays_online':'{n} online',
 'ov.stats':'Statistics','ov.st_today':'Today','ov.st_3d':'Last 3 days','ov.st_7d':'Last 7 days','ov.st_30d':'Last 30 days','ov.st_conns':'Connections','ov.st_dur':'Connection time','ov.st_files':'Files transferred','ov.st_online':'Online rate','ov.st_online_tip':'Device online time as a share of known time',
 'ov.load_fail':'Failed to load the overview. Refresh and retry.','ov.load_fail2':'Failed to load the overview: ',
@@ -775,7 +775,8 @@ const I18N={zh:{
 'tok.calls_all':'All call history','tok.calls_search_ph':'Search account / key name / IP / path',
 'tok.method':'Method','tok.path':'Path','tok.duration':'Duration',
 'gen.title':'Generate Pre-configured Client',
-'gen.desc':'The generated installer has this server address and key built in (encoded in the file name; the server and key settings are hidden in the client UI). Share the download link with users; they can sign in with their account right after installing.',
+'gen.desc':'The generated client has this server address and key built in (encoded in the file name). Install mode installs on double-click and writes the configuration; portable mode runs directly without installing. Share the download link with users.',
+'gen.mode':'Mode','gen.mode_install':'Install (double-click installs and writes config)','gen.mode_portable':'Portable (double-click runs, no install)',
 'gen.label':'Remark (optional)','gen.label_ph':'e.g. office PC','gen.btn':'Generate Windows Client',
 'gen.file':'File','gen.remark':'Remark','gen.by':'Created by','gen.time':'Created',
 'gen.link':'Download link',
@@ -803,7 +804,6 @@ const I18N={zh:{
 'set.api_label':'API URL override (optional; default http://<public address>:21114)','set.api_ph':'Optional',
 'set.mirror_label':'GitHub mirror (optional, built-in mirrors included)',
 'set.mirror_ph':'e.g. https://gh-proxy.com',
-'set.hide':'Hide server/key settings in clients (pushed via heartbeat)',
 'set.allowreg':'Allow open registration (anyone can self-register)',
 'set.allowreg_note':'When off, only admins can create accounts; recommended off for public deployments.',
 'set.allowrc':'Allow remote configuration changes (pushed to all clients via heartbeat)',
@@ -2679,7 +2679,7 @@ var qrcode = function() {
 <button data-s="settings" class="adminonly" title="服务器设置" data-i18n-title="nav.settings"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M11.8 4.2l-1.4 1.4M5.6 10.4l-1.4 1.4"/></svg></span><span class="nav-label" data-i18n="nav.settings">服务器设置</span></button>
 <button data-s="tokens" title="API key" data-i18n-title="nav.tokens"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="8" r="3"/><path d="M8.5 8H14M11.5 8v2.5M14 8v1.8"/></svg></span><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.3</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.4</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2889,9 +2889,10 @@ var qrcode = function() {
 
 <section id="s-genclient">
 <div class="card"><h2 data-i18n="gen.title">生成预绑定客户端</h2>
-<p class="muted" data-i18n="gen.desc">生成的安装包已内置本服务器地址与密钥（编码进文件名，界面不显示服务器与密钥设置）。把下载链接发给用户即可，用户安装后直接登录账号使用。</p>
+<p class="muted" data-i18n="gen.desc">生成的客户端已内置本服务器地址与密钥（编码进文件名）。安装模式双击即覆盖安装并写入配置；便携模式双击直接运行、不安装。把下载链接发给用户即可。</p>
 <div class="err" id="gen-err"></div>
 <label data-i18n="gen.label">备注（可选）</label><input id="gen-label" placeholder="如：公司办公电脑" data-i18n-ph="gen.label_ph">
+<label data-i18n="gen.mode">模式</label><select id="gen-mode"><option value="install" data-i18n="gen.mode_install">安装模式（双击安装并写入配置）</option><option value="portable" data-i18n="gen.mode_portable">便携模式（双击直接运行，不安装）</option></select>
 <button id="gen-btn" data-i18n="gen.btn">生成 Windows 客户端</button>
 <div id="gen-list" style="margin-top:12px" data-i18n="app.loading">加载中…</div></div>
 <div class="card"><h2 data-i18n="cfg.title">官方客户端手动配置</h2>
@@ -2912,7 +2913,6 @@ var qrcode = function() {
 <input class="mono" id="set-api" placeholder="可空" data-i18n-ph="set.api_ph"></div>
 <div class="field-row set-row"><label for="set-mirror" data-i18n="set.mirror_label">GitHub 加速镜像（可空，内置加速镜像）</label>
 <input class="mono" id="set-mirror" placeholder="如 https://gh-proxy.com" data-i18n-ph="set.mirror_ph"></div>
-<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-hide"> <span data-i18n="set.hide">在客户端隐藏服务器/密钥设置（通过心跳下发）</span></label></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-allowreg"> <span data-i18n="set.allowreg">允许开放注册（任何人可自助注册账号）</span></label>
 <p class="muted" data-i18n="set.allowreg_note">关闭后仅管理员可建号；公网部署建议关闭。</p></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-allowrc"> <span data-i18n="set.allowrc">允许远程修改配置（通过心跳下发到所有客户端）</span></label>
@@ -2939,6 +2939,7 @@ var qrcode = function() {
 <select id="set-lock-strategy"><option value="ip_first" data-i18n="lset.ip_first">优先锁 IP（公网来源计 IP，内网来源计账号）</option><option value="both" data-i18n="lset.both">IP 与账号都计</option></select></div>
 <div><label data-i18n="lset.window">失败计数窗口（秒）</label><input id="set-lock-window" type="number" min="60" max="86400"></div>
 <div><label data-i18n="lset.retention">操作日志保留天数（0 = 不自动清理）</label><input id="set-oplog-ret" type="number" min="0" max="3650"></div>
+<div><label data-i18n="lset.unbound_retention">未绑定设备保留天数（0 = 不自动清理）</label><input id="set-unbound-ret" type="number" min="0" max="3650"></div>
 </div>
 
 <h2 style="margin-top:20px" data-i18n="sso.title">SSO 登录</h2>
@@ -4379,7 +4380,7 @@ $('dl-mirror').onchange=e=>{DL_MIRROR=e.target.checked;try{localStorage.setItem(
 $('gen-btn').onclick=async()=>{
   const btn=$('gen-btn'); if(btn.disabled)return; btn.disabled=true;
   try{
-    const j=await api('/api/admin/gen-client',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({label:$('gen-label').value})});
+    const j=await api('/api/admin/gen-client',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({label:$('gen-label').value,install:$('gen-mode').value==='install'})});
     if(j.ok){$('gen-err').textContent='';loadGen();}else{$('gen-err').textContent=j.error||t('gen.failed');}
   }catch(e){ if(e.message!=='unauth')$('gen-err').textContent=t('app.network_err'); }
   btn.disabled=false;
@@ -4394,7 +4395,6 @@ async function loadSettings(){
   if(!j.ok){ $('set-err').textContent=t('set.load_fail2')+(j.error||t('app.unknown_err')); return; }
   $('set-host').value=j.settings.public_host||''; $('set-api').value=j.settings.api_url_override||'';
   $('set-mirror').value=j.settings.github_mirror||'';
-  $('set-hide').checked=!!j.settings.hide_server_settings;
   $('set-allowreg').checked=j.settings.allow_register!==false;
   $('set-allowrc').checked=!!j.settings.allow_remote_config;
   $('set-mustlogin').checked=!!j.settings.must_login;
@@ -4408,6 +4408,7 @@ async function loadSettings(){
   $('set-lock-ip-secs').value=j.settings.lock_ip_secs||'';
   $('set-lock-acct-secs').value=j.settings.lock_account_secs||'';
   $('set-oplog-ret').value=j.settings.op_log_retention_days||'90';
+  $('set-unbound-ret').value=j.settings.unbound_device_retention_days||'0';
   const S=j.settings;
   $('set-oidc-en').checked=!!S.oidc_enabled; $('set-oidc-auto').checked=S.oidc_auto_create!==false;
   $('set-oidc-issuer').value=S.oidc_issuer||''; $('set-oidc-cid').value=S.oidc_client_id||'';
@@ -4438,7 +4439,7 @@ async function saveSettings(){
   $('set-ok').textContent=''; $('set-err').textContent='';
   try{
     const numOrUndef=(id)=>{const v=$(id).value.trim();if(v==='')return undefined;const n=parseInt(v,10);return isNaN(n)?undefined:n;};
-    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,hide_server_settings:$('set-hide').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value})});
+    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value})});
     if(j.ok){$('set-ok').textContent=t('set.saved');clearSettingsDirty();loadSettings();}else{$('set-err').textContent=j.error||t('app.failed');loadSettings();}
   }catch(e){ if(e.message!=='unauth')$('set-err').textContent=t('app.network_err'); }
   btnTop.disabled=false;

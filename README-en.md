@@ -20,7 +20,7 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 
 ![Device groups](docs/images/console-groups-en.png)
 
-**Generate client**: one-click generation of an official client with the server address and key pre-bound (server settings hidden in the client UI by default); each generation yields a tokenized download link, and deleting the generation record invalidates the link; any signed-in user can generate for themselves
+**Generate client**: one-click generation of an official client with the server address and key pre-bound, in install mode by default (double-click installs and writes the configuration) or portable mode (double-click runs without installing); each generation yields a tokenized download link, and deleting the generation record invalidates the link; any signed-in user can generate for themselves
 - **Manual config card + config QR code**: the console shows the ID server / relay server / API server / key directly, so existing official clients can join by filling in the four values; the Android client imports the config by scanning the QR code
 - **One-click copy config**: generates a config string in the same format as the official Pro console's — paste it into the official client to import
 - **Audit logs**: connection audit, file-transfer audit and alarm audit, all exportable to CSV under the current filter; an in-progress session can be force-disconnected from the console
@@ -28,7 +28,7 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 - **Address book sync**: the client address book syncs with the account, and devices bound to the account are merged into it automatically
 - **API keys**: API keys with the `rdt_` prefix; the server only stores their SHA-256 hash; keys can carry a remark and are managed in the console
 - **Security hardening**: brute-force lockout on login (locks the public IP the client connected from first, falling back to the account when no public IP is available; IP lock and account lock can be toggled independently), an open-registration switch, separate listeners for the management plane and client endpoints (`--console-listen`), optional HTTPS (`--tls-cert` / `--tls-key`)
-- **Heartbeat strategy push**: pushes "hide server settings" to clients, optionally "allow remote config modification"
+- **Heartbeat strategy push**: optionally pushes "allow remote config modification" to clients
 - **Require-login switch**: when on, clients that have not logged in cannot establish connections; server-side validation errors deny by default, and tokens of disabled accounts stop working
 - **SSO sign-in**: OIDC (Keycloak, Authentik, Microsoft Entra ID, etc.) and LDAP/AD domain accounts for both the console and the client; auto-provisioning on first sign-in, admin-group and AD-group mapping synced to user groups; off by default, existing sign-in unaffected
 - **PostgreSQL support**: SQLite by default with zero configuration; one-click migration to PostgreSQL from Server Settings (account and device data together, automatic rollback on failure, original SQLite files kept for switching back), or set `DATABASE_URL` directly
@@ -56,7 +56,7 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 | Client distribution | Fill in the server address and key by hand | Console-generated pre-bound packages + tokenized download links, or fill in the four values from the manual config card |
 | API | None | `rdt_`-prefixed Token API (only SHA-256 hashes stored); programmable device queries and more |
 | Security | Key only | Brute-force lockout on login (account + IP), registration switch, separate listener for the management plane, optional HTTPS |
-| Strategy push | None | Heartbeat pushes "hide server settings", optionally "allow remote config modification" |
+| Strategy push | None | Heartbeat pushes "allow remote config modification" |
 | Multi-relay routing | Round-robin | Optional geo-nearest: with a MaxMind city database, picks the nearest relay by the distance to both peers; falls back to round-robin without one |
 | Windows deployment | Start the processes by hand | Windows service host (winservice/), registrable as an auto-start service |
 | Runtime files | Partly written to the OS user directory | Everything lands in the server program's own directory, so the whole directory can be migrated |
@@ -77,11 +77,11 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 
 ![Device list](docs/images/console-devices-en.png)
 
-**Generate client** (one-click generation of an official client package with the server address and key pre-bound — the config is encoded into the filename and not shown in the client UI; downloads use tokenized links that stop working when the record is deleted. The lower half is the manual config card for existing official clients)
+**Generate client** (one-click generation of an official client with the server address and key pre-bound, encoded into the filename; install mode by default — double-click installs and writes the configuration — or portable mode; downloads use tokenized links that stop working when the record is deleted. The lower half is the manual config card for existing official clients)
 
 ![Generate client](docs/images/console-generate-en.png)
 
-**Server settings** (public address, API address override, template mirror, hide client server settings, open registration switch, allow-remote-config-modification push, currently effective ports)
+**Server settings** (public address, API address override, template mirror, open registration switch, allow-remote-config-modification push, currently effective ports)
 
 ![Server settings](docs/images/console-settings-en.png)
 

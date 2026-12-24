@@ -1,3 +1,22 @@
+# VantDesk Kubernetes 示例（单副本）
+#
+# 正式一体镜像 tesx/vantdesk（GHCR 同步发布 ghcr.io/wirh/vantdesk）：
+# 一个容器内由 s6 同时托管 hbbs（rendezvous + 控制台/API）与 hbbr（relay），
+# 无需再像 classic 镜像那样拆两个容器。标签 latest 只随正式版移动；
+# 需要固定版本时改用主版本标签（如 tesx/vantdesk:v1）或具体版本标签。
+#
+# 单副本说明：集群热备尚未落地，replicas 必须保持 1，不要改多副本——
+# 多副本会争用同一数据卷（密钥与数据库），rendezvous 也没有多活选主。
+# Recreate 策略保证升级时旧 Pod 先退出、新 Pod 再挂载数据卷，升级期间短暂中断。
+#
+# 数据持久化：密钥（id_ed25519 / id_ed25519.pub）、账号与设备数据库、
+# 生成的客户端与日志都在数据目录 /data，必须挂持久卷（下方 PVC）。
+# 丢了这个卷等于换一台新服务器：密钥变化后已分发的客户端全部连不上。
+# 请把 PVC 纳入备份；容量按生成客户端与日志量调整。
+#
+# 资源名沿用旧示例的 rustdesk-*，已按旧示例部署的可以直接 apply 升级：
+# 同一个 PVC 原先挂在 classic 容器的 /root，改挂 /data 后文件原样可见，
+# 密钥与数据库直接沿用。新部署可自行改名（注意 Deployment selector 不可变）。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,35 +34,60 @@ spec:
         app: rustdesk
     spec:
       containers:
-        # id Server (HBBS)
-        - name: hbbs
-          image: ghcr.io/wirh/vantdesk-classic:latest
+        - name: vantdesk
+          image: tesx/vantdesk:latest
+          imagePullPolicy: IfNotPresent
           env:
-            - name: RELAY_HOST
+            # 必填：改成客户端能连到的服务器公网域名或 IP（即下方
+            # Service 的对外地址），不要带协议头；端口省略时默认 21117。
+            # hbbs 把这个地址下发给客户端作为 relay 地址，填错则中继连不上。
+            - name: RELAY
               value: "rustdesk.yourdomain.tld"
-          command: ["hbbs", "-r", "$(RELAY_HOST):21117", "-k", "_"]
-          volumeMounts:
-            - mountPath: /root
-              name: rustdesk-data
+            # 1 = 只允许带正确密钥的客户端连接（hbbs/hbbr 加 -k _），
+            # 与旧示例行为一致；改 0 则允许无密钥客户端，公网部署不推荐。
+            - name: ENCRYPTED_ONLY
+              value: "1"
+            # 可选：预置固定密钥对时用 Secret 注入 KEY_PUB / KEY_PRIV，
+            # 不要把私钥明文写进本文件。数据卷里已有密钥时以卷内为准。
           ports:
-            - containerPort: 21115
-            - containerPort: 21116
+            - name: console-api
+              containerPort: 21114
               protocol: TCP
-            - containerPort: 21116
+            - name: hbbs-nat
+              containerPort: 21115
+              protocol: TCP
+            - name: hbbs-tcp
+              containerPort: 21116
+              protocol: TCP
+            - name: hbbs-udp
+              containerPort: 21116
               protocol: UDP
-            - containerPort: 21118
-
-        # Relay Server (HBBR)
-        - name: hbbr
-          image: ghcr.io/wirh/vantdesk-classic:latest
-          command: ["hbbr", "-k", "_"]
+            - name: hbbr-tcp
+              containerPort: 21117
+              protocol: TCP
+            - name: hbbs-ws
+              containerPort: 21118
+              protocol: TCP
+            - name: hbbr-ws
+              containerPort: 21119
+              protocol: TCP
           volumeMounts:
-            - mountPath: /root
-              name: rustdesk-data
-          ports:
-            - containerPort: 21117
-            - containerPort: 21119
-
+            - name: rustdesk-data
+              mountPath: /data
+          # 镜像自带 healthcheck（检查 s6 托管的 hbbs/hbbr 是否在跑）。
+          readinessProbe:
+            exec:
+              command: ["/usr/bin/healthcheck.sh"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["/usr/bin/healthcheck.sh"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
       volumes:
         - name: rustdesk-data
           persistentVolumeClaim:
@@ -54,25 +98,43 @@ kind: Service
 metadata:
   name: rustdesk-service
 spec:
-  type: LoadBalancer # Or NodePort
+  type: LoadBalancer # 或 NodePort；注意部分云 LB 不支持同一 Service 混 TCP/UDP，
+                     # 那时把 21116/UDP 拆到第二个 Service，或改用 hostNetwork。
+  # 保留客户端真实源 IP：rendezvous 打洞与登录锁 IP 都依赖它，
+  # 默认的 Cluster 策略经 SNAT 后服务端看到的是节点 IP。
+  externalTrafficPolicy: Local
   selector:
     app: rustdesk
   ports:
-    - name: hbbs-tcp
+    # 控制台与 API（HTTP）。公网暴露时务必用强密码并开启 MFA，
+    # 或在 LB/防火墙上限制来源、经 HTTPS 反代访问，不要裸奔。
+    - name: console-api
+      port: 21114
+      targetPort: 21114
+      protocol: TCP
+    - name: hbbs-nat
       port: 21115
       targetPort: 21115
+      protocol: TCP
+    - name: hbbs-tcp
+      port: 21116
+      targetPort: 21116
       protocol: TCP
     - name: hbbs-udp
       port: 21116
       targetPort: 21116
       protocol: UDP
-    - name: hbbs-tcp-main
-      port: 21116
-      targetPort: 21116
-      protocol: TCP
     - name: hbbr-tcp
       port: 21117
       targetPort: 21117
+      protocol: TCP
+    - name: hbbs-ws
+      port: 21118
+      targetPort: 21118
+      protocol: TCP
+    - name: hbbr-ws
+      port: 21119
+      targetPort: 21119
       protocol: TCP
 ---
 apiVersion: v1
@@ -80,8 +142,9 @@ kind: PersistentVolumeClaim
 metadata:
   name: rustdesk-pvc
 spec:
+  # 单副本读写即可；不要为了多副本改 ReadWriteMany（见文件头说明）。
   accessModes:
-    - ReadWriteOnce # RWM would be available only with pro version
+    - ReadWriteOnce
   resources:
     requests:
       storage: 1Gi

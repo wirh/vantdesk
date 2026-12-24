@@ -9,7 +9,7 @@
 //!   `/api/oidc/auth-query`), legacy password login (`/api/login`),
 //!   `/api/login-options`
 //! - device binding via `/api/heartbeat` and `/api/sysinfo`
-//! - strategy push through heartbeat (e.g. hide-server-settings)
+//! - strategy push through heartbeat (allow-remote-config-modification)
 //!
 //! Started from main.rs on `--api-listen` (default [::]:21114).
 
@@ -89,7 +89,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.3";
+const PRO_VERSION: &str = "1.0.4";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -533,9 +533,28 @@ async fn log_op(st: &ApiState, username: &str, ip: &str, action: &str, detail: &
 }
 
 /// Delete op_log and device_presence rows older than the retention
-/// setting (days <= 0 disables cleanup). Runs at startup and on
+/// setting (days <= 0 disables cleanup), and — only when the admin
+/// opted in with `unbound_device_retention_days` > 0 — unbound
+/// devices that have not been seen for that long (fake-device rows
+/// from unauthenticated heartbeats otherwise only ever accumulate).
+/// Bound devices are never touched. Runs at startup and on
 /// settings save.
 async fn cleanup_op_log(st: &ApiState) {
+    let unbound_days: i64 = get_setting(&st.pool, "unbound_device_retention_days")
+        .await
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    if unbound_days > 0 {
+        let cutoff = now() - unbound_days * 86_400;
+        let _ = crate::db::query(
+            "delete from devices where (username is null or username='') \
+             and owner_source != 'manual' and last_seen < ?",
+        )
+        .bind(cutoff)
+        .execute(&st.pool)
+        .await;
+    }
     let days: i64 = get_setting(&st.pool, "op_log_retention_days")
         .await
         .trim()
@@ -904,6 +923,37 @@ fn valid_avatar(v: &str) -> bool {
             && v.len() <= 32_768)
 }
 
+/// Atomically claim the bootstrap-admin slot: succeeds for exactly
+/// one caller, and only while no user exists yet. The claim row's
+/// primary key is the mutex — concurrent first registrations race
+/// on the insert, one wins, the rest insert nothing (the
+/// `where not exists` guard keeps later registrations on an
+/// established deployment from claiming it). Replaces the old
+/// count-then-insert, where two concurrent first registrations
+/// could both see an empty users table and both become admin.
+async fn claim_bootstrap_admin(pool: &crate::db::DbPool, username: &str) -> bool {
+    match crate::db::query(
+        "insert or ignore into settings(key, value) select 'bootstrap_admin', ? \
+         where not exists (select 1 from users)",
+    )
+    .bind(username)
+    .execute(pool)
+    .await
+    {
+        Ok(r) => r.rows_affected() == 1,
+        Err(_) => false,
+    }
+}
+
+/// Release a bootstrap claim whose account creation then failed, so
+/// a later first registration can still become admin.
+async fn release_bootstrap_admin(pool: &crate::db::DbPool, username: &str) {
+    let _ = crate::db::query("delete from settings where key='bootstrap_admin' and value=?")
+        .bind(username)
+        .execute(pool)
+        .await;
+}
+
 async fn create_user(pool: &crate::db::DbPool, username: &str, password: &str) -> Result<(), String> {
     if !valid_username(username) {
         return Err("用户名需为 3-32 位字母、数字、_-.".into());
@@ -911,29 +961,31 @@ async fn create_user(pool: &crate::db::DbPool, username: &str, password: &str) -
     if password.len() < 6 {
         return Err("密码至少 6 位".into());
     }
-    let count: i64 = crate::db::query("select count(*) as c from users")
-        .fetch_one(pool)
-        .await
-        .map_err(|e| e.to_string())?
-        .try_get("c")
-        .map_err(|e| e.to_string())?;
     let hash = bcrypt::hash(password, 10).map_err(|e| e.to_string())?;
+    let bootstrap = claim_bootstrap_admin(pool, username).await;
     let r = crate::db::query(
         "insert into users(username, password_hash, is_admin, created_at, avatar) values(?, ?, ?, ?, ?)",
     )
     .bind(username)
     .bind(&hash)
-    .bind(if count == 0 { 1 } else { 0 })
+    .bind(if bootstrap { 1 } else { 0 })
     .bind(now())
     .bind(random_avatar_preset())
     .execute(pool)
     .await;
     match r {
         Ok(_) => Ok(()),
-        Err(sqlx::Error::Database(db)) if crate::db::is_unique_violation(db.message()) => {
-            Err("用户名已存在".into())
+        Err(e) => {
+            if bootstrap {
+                release_bootstrap_admin(pool, username).await;
+            }
+            match e {
+                sqlx::Error::Database(db) if crate::db::is_unique_violation(db.message()) => {
+                    Err("用户名已存在".into())
+                }
+                e => Err(e.to_string()),
+            }
         }
-        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -1764,8 +1816,11 @@ async fn heartbeat(
         }
     }
     // Strategy push: keep the pushed client options in sync with the
-    // console settings (hide-server-settings, allow-remote-config).
-    let hide = get_setting(&st.pool, "hide_server_settings").await;
+    // console settings. Only allow-remote-config-modification is
+    // pushed: the stock client reads hide-server-settings from its
+    // signed built-in options, never from this push, so the old
+    // hide switch had no effect on any official client (issue #27)
+    // and the key is no longer sent.
     let allow_rc = get_setting(&st.pool, "allow_remote_config").await;
     let ts: i64 = get_setting(&st.pool, "strategy_ts")
         .await
@@ -1774,7 +1829,6 @@ async fn heartbeat(
     let mut rsp = json!({ "modified_at": ts });
     rsp["strategy"] = json!({
         "config_options": {
-            "hide-server-settings": if hide == "0" { "N" } else { "Y" },
             "allow-remote-config-modification": if allow_rc == "1" { "Y" } else { "N" },
         }
     });
@@ -3023,24 +3077,24 @@ async fn sso_provision(
             // Random local password: SSO accounts cannot password-login
             // until an admin resets it.
             let hash = bcrypt::hash(rand_hex(24), 10).map_err(|e| e.to_string())?;
-            let count: i64 = crate::db::query("select count(*) as c from users")
-                .fetch_one(&st.pool)
-                .await
-                .map_err(|e| e.to_string())?
-                .try_get("c")
-                .map_err(|e| e.to_string())?;
-            crate::db::query(
+            let bootstrap = claim_bootstrap_admin(&st.pool, username).await;
+            let ins = crate::db::query(
                 "insert into users(username, password_hash, is_admin, created_at, avatar, source) values(?, ?, ?, ?, ?, ?)",
             )
             .bind(username)
             .bind(&hash)
-            .bind(if is_admin || count == 0 { 1 } else { 0 })
+            .bind(if is_admin || bootstrap { 1 } else { 0 })
             .bind(now())
             .bind(random_avatar_preset())
             .bind(source)
             .execute(&st.pool)
-            .await
-            .map_err(|e| e.to_string())?;
+            .await;
+            if let Err(e) = ins {
+                if bootstrap {
+                    release_bootstrap_admin(&st.pool, username).await;
+                }
+                return Err(e.to_string());
+            }
             let id: i64 = crate::db::query("select id from users where username=?")
                 .bind(username)
                 .fetch_one(&st.pool)
@@ -3048,7 +3102,7 @@ async fn sso_provision(
                 .map_err(|e| e.to_string())?
                 .try_get("id")
                 .map_err(|e| e.to_string())?;
-            (id, is_admin || count == 0, source.to_string())
+            (id, is_admin || bootstrap, source.to_string())
         }
     };
     // Admin sync: only for accounts owned by this provider; never
@@ -7163,7 +7217,6 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
                 "public_host": get_setting(&st.pool, "public_host").await,
                 "api_url_override": get_setting(&st.pool, "api_url_override").await,
                 "github_mirror": get_setting(&st.pool, "github_mirror").await,
-                "hide_server_settings": get_setting(&st.pool, "hide_server_settings").await != "0",
                 "allow_register": get_setting(&st.pool, "allow_register").await != "0",
                 "allow_remote_config": get_setting(&st.pool, "allow_remote_config").await == "1",
                 "must_login": get_setting(&st.pool, "must_login").await == "1",
@@ -7182,6 +7235,10 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
                 "op_log_retention_days": ({
                     let v = get_setting(&st.pool, "op_log_retention_days").await;
                     if v.is_empty() { "90".to_string() } else { v }
+                }),
+                "unbound_device_retention_days": ({
+                    let v = get_setting(&st.pool, "unbound_device_retention_days").await;
+                    if v.is_empty() { "0".to_string() } else { v }
                 }),
                 "oidc_enabled": get_setting(&st.pool, "oidc_enabled").await == "1",
                 "oidc_issuer": get_setting(&st.pool, "oidc_issuer").await,
@@ -7244,6 +7301,7 @@ async fn settings_post(
         ("lock_ip_secs", 60, 43_200),
         ("lock_account_secs", 60, 43_200),
         ("op_log_retention_days", 0, 3650),
+        ("unbound_device_retention_days", 0, 3650),
         ("ldap_port", 1, 65_535),
     ] {
         if let Some(x) = v.get(key) {
@@ -7275,19 +7333,6 @@ async fn settings_post(
         return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
     }
     if let Err(e) = set_setting(&st.pool, "github_mirror", &sfield(&v, "github_mirror")).await {
-        return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
-    }
-    let hide = v
-        .get("hide_server_settings")
-        .and_then(|x| x.as_bool())
-        .unwrap_or(true);
-    let old_hide = get_setting(&st.pool, "hide_server_settings").await;
-    let new_hide = if hide { "1" } else { "0" };
-    if old_hide != new_hide && !(old_hide.is_empty() && hide) {
-        // bump the strategy timestamp so clients pick up the change
-        let _ = set_setting(&st.pool, "strategy_ts", &now().to_string()).await;
-    }
-    if let Err(e) = set_setting(&st.pool, "hide_server_settings", new_hide).await {
         return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
     }
     let allow_reg = v
@@ -7369,6 +7414,12 @@ async fn settings_post(
     }
     if let Some(n) = v.get("op_log_retention_days").and_then(|x| x.as_i64()) {
         if let Err(e) = set_setting(&st.pool, "op_log_retention_days", &n.to_string()).await {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+        }
+    }
+    if let Some(n) = v.get("unbound_device_retention_days").and_then(|x| x.as_i64()) {
+        if let Err(e) = set_setting(&st.pool, "unbound_device_retention_days", &n.to_string()).await
+        {
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
         }
     }
@@ -9074,6 +9125,39 @@ fn file_starts_with_pk(path: &std::path::Path) -> bool {
     }
 }
 
+/// A well-formed lowercase SHA-256 hex string.
+fn valid_sha256_hex(v: &str) -> bool {
+    v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Expected SHA-256 of a release asset from the GitHub API's
+/// `digest` field ("sha256:<hex>"), when present and well-formed.
+fn asset_digest(asset: &Value) -> Option<String> {
+    let d = asset.get("digest").and_then(|x| x.as_str())?;
+    let hex = d.strip_prefix("sha256:")?.to_ascii_lowercase();
+    valid_sha256_hex(&hex).then_some(hex)
+}
+
+/// Expected SHA-256 of `name` from a SHA256SUMS.txt body
+/// ("<hex>  <name>" / "<hex> *<name>" lines).
+fn parse_sha256sums(text: &str, name: &str) -> Option<String> {
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(hex), Some(file)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if file.trim_start_matches('*') == name {
+            let hex = hex.to_ascii_lowercase();
+            return valid_sha256_hex(&hex).then_some(hex);
+        }
+    }
+    None
+}
+
+fn sha256_file(path: &std::path::Path) -> Option<String> {
+    std::fs::read(path).ok().map(|b| sha256_hex(&b))
+}
+
 /// Extract hbbs + hbbr from a release zip into `<exe>.new` staging
 /// files. The zip has one top folder whose name varies, so entries are
 /// matched by file name. Each binary is written to a `.tmp` file and
@@ -9178,35 +9262,103 @@ fn run_update_job(st: Arc<ApiState>, version: String) {
     // in the error phase. The fallback URL is built from the validated
     // version and the compile-time platform only — never from caller
     // input — so the no-arbitrary-URL guarantee still holds.
-    let (asset_url, total) = match fetch_github_api(&custom, &api_url) {
-        Ok(release) => {
-            let mut url = String::new();
-            let mut size = 0u64;
-            if let Some(assets) = release.get("assets").and_then(|a| a.as_array()) {
-                for a in assets {
-                    let name = a.get("name").and_then(|n| n.as_str());
-                    if name == Some(asset_name.as_str())
-                        || name == Some(legacy_asset_name.as_str())
-                    {
-                        url = a
-                            .get("browser_download_url")
-                            .and_then(|u| u.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        size = a.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+    let (asset_url, total, matched_name, api_digest, sums_url) =
+        match fetch_github_api(&custom, &api_url) {
+            Ok(release) => {
+                let mut url = String::new();
+                let mut size = 0u64;
+                let mut matched = asset_name.clone();
+                let mut digest = None;
+                let mut sums = String::new();
+                if let Some(assets) = release.get("assets").and_then(|a| a.as_array()) {
+                    for a in assets {
+                        let name = a.get("name").and_then(|n| n.as_str());
+                        if name == Some(asset_name.as_str())
+                            || name == Some(legacy_asset_name.as_str())
+                        {
+                            matched = name.unwrap_or_default().to_string();
+                            url = a
+                                .get("browser_download_url")
+                                .and_then(|u| u.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            size = a.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+                            digest = asset_digest(a);
+                        } else if name == Some("SHA256SUMS.txt") {
+                            sums = a
+                                .get("browser_download_url")
+                                .and_then(|u| u.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                        }
                     }
                 }
+                if url.is_empty() || !url.starts_with(&asset_prefix) {
+                    finish_err(&st, format!("{version} 没有 {platform} 平台的安装包"));
+                    return;
+                }
+                if sums.is_empty() || !sums.starts_with(&asset_prefix) {
+                    sums = format!("{asset_prefix}{version}/SHA256SUMS.txt");
+                }
+                (url, size, matched, digest, sums)
             }
-            if url.is_empty() || !url.starts_with(&asset_prefix) {
-                finish_err(&st, format!("{version} 没有 {platform} 平台的安装包"));
-                return;
+            Err(_) => (
+                format!("{asset_prefix}{version}/{asset_name}"),
+                0,
+                asset_name.clone(),
+                None,
+                format!("{asset_prefix}{version}/SHA256SUMS.txt"),
+            ),
+        };
+    // Hash verification, fail-closed: the expected SHA-256 comes
+    // from the release metadata (API asset digest) and/or the
+    // release's SHA256SUMS.txt; when both are available they must
+    // agree, and when neither can be obtained the update is
+    // cancelled rather than installing an unverified binary that
+    // will run with service privileges. (A mirror serving both a
+    // tampered zip and a matching tampered sums file is still
+    // possible in theory — that needs a signed manifest, a larger
+    // step; this closes corruption and single-source tampering,
+    // and the API digest path does not depend on the sums file.)
+    let sums_hash = {
+        let cands = if sums_url.starts_with("https://github.com/") {
+            github_candidates(&custom, &sums_url)
+        } else {
+            vec![("直连".to_string(), sums_url.clone())]
+        };
+        let mut found = None;
+        for (_label, u) in cands {
+            if let Ok(bytes) = fetch_bytes(&u, 20) {
+                let text = String::from_utf8_lossy(&bytes);
+                found = parse_sha256sums(&text, &matched_name)
+                    .or_else(|| parse_sha256sums(&text, &asset_name))
+                    .or_else(|| parse_sha256sums(&text, &legacy_asset_name));
+                if found.is_some() {
+                    break;
+                }
             }
-            (url, size)
         }
-        Err(_) => (
-            format!("{asset_prefix}{version}/{asset_name}"),
-            0,
-        ),
+        found
+    };
+    let expected_hash = match (api_digest, sums_hash) {
+        (Some(a), Some(b)) if a != b => {
+            finish_err(
+                &st,
+                format!("{version} 更新包校验值不一致（发布信息与 SHA256SUMS 对不上），已取消更新"),
+            );
+            return;
+        }
+        (Some(a), _) => a,
+        (None, Some(b)) => b,
+        (None, None) => {
+            finish_err(
+                &st,
+                format!(
+                    "无法获取 {version} 更新包的 SHA-256 校验值，已取消更新（不安装未经校验的更新包）；请稍后重试或手动下载升级"
+                ),
+            );
+            return;
+        }
     };
     set_upd_job(&st, |j| {
         j.version = version.clone();
@@ -9233,8 +9385,12 @@ fn run_update_job(st: Arc<ApiState>, version: String) {
                 let len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
                 let size_ok = len >= 1_000_000 && (total == 0 || len == total);
                 if size_ok && file_starts_with_pk(&part) {
-                    ok = true;
-                    break;
+                    if sha256_file(&part).as_deref() == Some(expected_hash.as_str()) {
+                        ok = true;
+                        break;
+                    }
+                    last_err = format!("{label} 返回的更新包 SHA-256 校验不通过，已丢弃");
+                    continue;
                 }
                 last_err =
                     format!("{label} 返回的文件不完整或不是有效的更新包（{len} 字节）");
@@ -9517,7 +9673,11 @@ fn relay_port(relay_servers: &str) -> u16 {
 /// (rendezvous host, api url, relay host) embedded in a generated client.
 /// Ports always come from the server's startup arguments; a port already
 /// present in the public-host setting is dropped first so it cannot
-/// disagree with the ports the server actually listens on.
+/// disagree with the ports the server actually listens on. The
+/// rendezvous port is omitted when it is the default 21116: the
+/// client defaults to it (and derives the API port as rendezvous-2),
+/// and the shorter host leaves room for the `--install` filename
+/// segment within the encoded-name length budget (issue #26).
 fn client_addrs(
     public_host: &str,
     port_arg: &str,
@@ -9529,7 +9689,11 @@ fn client_addrs(
     let a = api_port(api_listen);
     let y = relay_port(relay_servers);
     (
-        format!("{host}:{r}"),
+        if r == DEFAULT_RENDEZVOUS_PORT {
+            host.to_string()
+        } else {
+            format!("{host}:{r}")
+        },
         format!("http://{host}:{a}"),
         format!("{host}:{y}"),
     )
@@ -9632,11 +9796,26 @@ fn encode_server_config(host: &str, relay: &str, api: &str, key: &str) -> String
 /// visible in it. Returns a plain-language error when even the plain
 /// form exceeds the filesystem limit, instead of leaking the raw OS
 /// error to the console.
+///
+/// `install` appends the official client's install trigger as its
+/// own filename segment (`rustdesk--<payload>--install.exe`, plain
+/// form `...,install.exe`): double-clicking then runs the client's
+/// install flow — overwrite-install plus writing this server config
+/// to the machine — instead of merely launching the portable
+/// instance, which never installs and loses the config on restart
+/// (issue #26; verified against client 1.5.5 `is_setup` /
+/// `custom_server.rs`, whose parser tries each `--` segment and
+/// matches the payload before reaching `install`). The suffix must
+/// stay a separate segment: glued onto the payload it would corrupt
+/// the decode and silently install with an empty config. Portable
+/// mode (`install == false`) keeps the original name. The suffix
+/// counts against the encoded-name length budget.
 fn generated_filename(
     host: &str,
     key: &str,
     api: Option<&str>,
     relay: Option<&str>,
+    install: bool,
 ) -> Result<String, String> {
     let mut cfg = serde_json::Map::new();
     cfg.insert("key".to_string(), json!(key));
@@ -9650,13 +9829,34 @@ fn generated_filename(
     let raw = serde_json::to_string(&cfg).unwrap_or_default();
     let b64 = base64::encode_config(raw.as_bytes(), base64::URL_SAFE_NO_PAD);
     let payload: String = b64.chars().rev().collect();
-    let encoded = format!("rustdesk--{payload}.exe");
+    let encoded = if install {
+        format!("rustdesk--{payload}--install.exe")
+    } else {
+        format!("rustdesk--{payload}.exe")
+    };
     if !payload.is_empty() && !payload.contains("--") && encoded.len() <= ENCODED_FILENAME_LIMIT {
         return Ok(encoded);
     }
-    let plain = match relay {
-        Some(relay) => format!("rustdesk-host={host},key={key},relay={relay}.exe"),
-        None => format!("rustdesk-host={host},key={key}.exe"),
+    // Plain fallback. Default ports are stripped from host/relay:
+    // a ':' is illegal in a Windows filename, so the plain form
+    // could not even be saved on the target machine (issue #26).
+    // The client defaults a portless host to 21116 and a portless
+    // relay to 21117, so stripping the defaults changes nothing.
+    // A non-default port keeps its colon and cannot be represented
+    // in the plain form at all — fail clearly instead of handing
+    // out a file Windows refuses to save.
+    let plain_host = host.strip_suffix(":21116").unwrap_or(host);
+    let plain_relay = relay.map(|r| r.strip_suffix(":21117").unwrap_or(r));
+    if plain_host.contains(':') || plain_relay.map_or(false, |r| r.contains(':')) {
+        return Err(
+            "公网地址太长且端口非默认，生成的客户端文件名超出限制，请使用更短的公网地址"
+                .to_string(),
+        );
+    }
+    let suffix = if install { ",install" } else { "" };
+    let plain = match plain_relay {
+        Some(relay) => format!("rustdesk-host={plain_host},key={key},relay={relay}{suffix}.exe"),
+        None => format!("rustdesk-host={plain_host},key={key}{suffix}.exe"),
     };
     if plain.len() > FILENAME_LIMIT {
         return Err("公网地址太长，生成的客户端文件名超出系统限制，请使用更短的公网地址".to_string());
@@ -9722,6 +9922,7 @@ async fn do_generate(
     st: &ApiState,
     created_by: &str,
     label: &str,
+    install: bool,
 ) -> Result<(String, String), String> {
     let (host, api, relay, key, default_api) = client_config(st).await?;
     let tpl = st.templates_dir.join("rustdesk-windows.exe");
@@ -9740,6 +9941,7 @@ async fn do_generate(
         &key,
         embed_api.then_some(api.as_str()),
         embed_relay.then_some(relay.as_str()),
+        install,
     )?;
     tokio::fs::create_dir_all(&st.clients_dir)
         .await
@@ -9812,7 +10014,10 @@ async fn gen_client(
     // the admin-configured public address, it does not expose settings.
     let v = parse_body(&body);
     let label = sfield(&v, "label");
-    match do_generate(&st, &u.username, &label).await {
+    // Install mode is the default (issue #26): only an explicit
+    // `"install": false` asks for the portable name.
+    let install = v.get("install").and_then(|x| x.as_bool()).unwrap_or(true);
+    match do_generate(&st, &u.username, &label, install).await {
         Ok((filename, token)) => {
             log_op(&st, &u.username, "", "gen_client", &filename).await;
             jresp(
@@ -10864,6 +11069,38 @@ async fn relay_challenge(
     jresp(StatusCode::OK, json!({ "ok": true, "nonce": nonce }))
 }
 
+/// Atomically claim a relay registration grant: the conditional
+/// update succeeds for exactly one caller, so two concurrent
+/// registrations with the same link cannot both create a node and
+/// both receive the server keypair.
+async fn claim_relay_token(pool: &crate::db::DbPool, token_id: &str, t: i64) -> bool {
+    crate::db::query(
+        "update relay_reg_tokens set used_at=?, used_by=0 \
+         where token_id=? and used_at is null and expires_at > ?",
+    )
+    .bind(t)
+    .bind(token_id)
+    .bind(t)
+    .execute(pool)
+    .await
+    .map(|r| r.rows_affected() == 1)
+    .unwrap_or(false)
+}
+
+/// Release a relay grant claim after a later registration step
+/// failed, so the link stays usable. Only the claim itself
+/// (used_by still 0, same timestamp) is released.
+async fn release_relay_token(pool: &crate::db::DbPool, token_id: &str, t: i64) {
+    let _ = crate::db::query(
+        "update relay_reg_tokens set used_at=null, used_by=null \
+         where token_id=? and used_at=? and used_by=0",
+    )
+    .bind(token_id)
+    .bind(t)
+    .execute(pool)
+    .await;
+}
+
 /// Step 2 of registration: verify the HMAC proof, create the node,
 /// and return the server keypair + initial config sealed in an AEAD
 /// bundle. The token and the link key never appear on the wire.
@@ -10939,6 +11176,15 @@ async fn relay_register(
         Ok(k) => k,
         Err(e) => return jresp(StatusCode::OK, json!({ "ok": false, "error": e })),
     };
+    // 4b. Atomically claim the grant before creating anything: the
+    // conditional update succeeds for exactly one caller, so two
+    // concurrent registrations with the same link cannot both
+    // create a node and both receive the server keypair (the old
+    // check-then-consume at the end allowed exactly that). On any
+    // later failure the claim is released and the link stays usable.
+    if !claim_relay_token(&st.pool, &token_id, t).await {
+        return relay_reg_invalid();
+    }
     // 5. Create the node (name defaults to relay-<id> when empty).
     let name = name.trim().chars().take(64).collect::<String>();
     let address = address.trim().chars().take(128).collect::<String>();
@@ -10961,13 +11207,15 @@ async fn relay_register(
     let node_id = match ins {
         Ok(r) => r.try_get::<i64, _>("id").unwrap_or(0),
         Err(e) => {
+            release_relay_token(&st.pool, &token_id, t).await;
             return jresp(
                 StatusCode::OK,
                 json!({ "ok": false, "error": format!("创建节点失败：{e}") }),
-            )
+            );
         }
     };
     if node_id <= 0 {
+        release_relay_token(&st.pool, &token_id, t).await;
         return jresp(
             StatusCode::OK,
             json!({ "ok": false, "error": "创建节点失败" }),
@@ -10980,8 +11228,8 @@ async fn relay_register(
             .execute(&st.pool)
             .await;
     }
-    // 6. Seal the bundle BEFORE consuming the grant: if sealing ever
-    // fails, the node row is dropped and the link stays usable.
+    // 6. Seal the bundle: if sealing ever fails, the node row is
+    // dropped and the claim released, so the link stays usable.
     let bundle_plain = json!({
         "node_id": node_id,
         "private_key": private_key,
@@ -10997,15 +11245,15 @@ async fn relay_register(
                 .bind(node_id)
                 .execute(&st.pool)
                 .await;
+            release_relay_token(&st.pool, &token_id, t).await;
             return jresp(
                 StatusCode::OK,
                 json!({ "ok": false, "error": "密钥加密失败，请重试" }),
             );
         }
     };
-    // 7. Consume the grant.
-    let _ = crate::db::query("update relay_reg_tokens set used_at=?, used_by=? where token_id=?")
-        .bind(t)
+    // 7. Record which node consumed the grant (claimed in step 4b).
+    let _ = crate::db::query("update relay_reg_tokens set used_by=? where token_id=?")
         .bind(node_id)
         .bind(&token_id)
         .execute(&st.pool)
@@ -12598,6 +12846,7 @@ mod tests {
             "AbCdEf0123456789+/xyz=",
             Some("http://rd.example.com:21114"),
             Some("rd.example.com"),
+            false,
         )
         .unwrap();
         let parsed = client_parse(&name);
@@ -12623,6 +12872,7 @@ mod tests {
             "NKsFeb7rJOQ04GYcLrNe8EiUcnj5cqQx6iPQuB3tKqw=",
             None,
             None,
+            false,
         )
         .unwrap();
         assert!(name.starts_with("rustdesk--"), "filename was: {name}");
@@ -12650,6 +12900,7 @@ mod tests {
             "NKsFeb7rJOQ04GYcLrNe8EiUcnj5cqQx6iPQuB3tKqw=",
             None,
             None,
+            false,
         )
         .unwrap();
         assert!(name.starts_with("rustdesk--"), "filename was: {name}");
@@ -12668,6 +12919,7 @@ mod tests {
             "NKsFeb7rJOQ04GYcLrNe8EiUcnj5cqQx6iPQuB3tKqw=",
             None,
             None,
+            false,
         )
         .unwrap();
         assert!(
@@ -12688,9 +12940,70 @@ mod tests {
             "NKsFeb7rJOQ04GYcLrNe8EiUcnj5cqQx6iPQuB3tKqw=",
             None,
             None,
+            false,
         )
         .unwrap_err();
         assert!(err.contains("公网地址太长"), "error was: {err}");
+    }
+
+    /// Install mode (issue #26): `--install` as its own segment, so
+    /// the client parser still matches the payload segment first
+    /// and the name ends with the install trigger. Portable mode
+    /// keeps the original name.
+    #[test]
+    fn generated_filename_install_mode() {
+        let key = "NKsFeb7rJOQ04GYcLrNe8EiUcnj5cqQx6iPQuB3tKqw=";
+        let name = generated_filename("rd.example.com", key, None, None, true).unwrap();
+        assert!(name.starts_with("rustdesk--"), "filename was: {name}");
+        assert!(name.ends_with("--install.exe"), "filename was: {name}");
+        assert_eq!(
+            client_parse(&name).map(|p| (p.0, p.1)),
+            Some(("rd.example.com".to_string(), key.to_string())),
+            "filename was: {name}"
+        );
+        let portable = generated_filename("rd.example.com", key, None, None, false).unwrap();
+        assert!(!portable.contains("install"), "filename was: {portable}");
+    }
+
+    /// Plain fallback in install mode carries `,install`, and the
+    /// default ports are stripped so no ':' (illegal in a Windows
+    /// filename) remains; a non-default port cannot be represented
+    /// and fails clearly instead.
+    #[test]
+    fn generated_filename_plain_install_and_colon_guard() {
+        let key = "NKsFeb7rJOQ04GYcLrNe8EiUcnj5cqQx6iPQuB3tKqw=";
+        let host = "a-very-long-rustdesk-server-hostname-for-a-branch-office-0123456789.example.com:21116";
+        let name = generated_filename(host, key, None, Some("relay.example.com:21117"), true)
+            .unwrap();
+        assert!(name.starts_with("rustdesk-host="), "filename was: {name}");
+        assert!(name.ends_with(",install.exe"), "filename was: {name}");
+        assert!(!name.contains(':'), "filename was: {name}");
+        let err = generated_filename(
+            "a-very-long-rustdesk-server-hostname-for-a-branch-office-0123456789.example.com:31116",
+            key,
+            None,
+            None,
+            true,
+        )
+        .unwrap_err();
+        assert!(err.contains("端口非默认"), "error was: {err}");
+    }
+
+    /// Update hash sources: API digest and SHA256SUMS parsing.
+    #[test]
+    fn update_hash_parsing() {
+        let hex = "a".repeat(64);
+        let asset = json!({ "digest": format!("sha256:{hex}") });
+        assert_eq!(asset_digest(&asset), Some(hex.clone()));
+        assert_eq!(asset_digest(&json!({ "digest": "sha256:xyz" })), None);
+        assert_eq!(asset_digest(&json!({})), None);
+        let sums = format!("{hex}  vantdesk-linux-x86_64-glibc-v1.0.4.zip\n{} *other.zip\n", "b".repeat(64));
+        assert_eq!(
+            parse_sha256sums(&sums, "vantdesk-linux-x86_64-glibc-v1.0.4.zip"),
+            Some(hex)
+        );
+        assert_eq!(parse_sha256sums(&sums, "missing.zip"), None);
+        assert_eq!(parse_sha256sums("not a sums file", "x.zip"), None);
     }
 
     /// The share string is the same payload as a generated client's
@@ -12820,11 +13133,12 @@ mod tests {
         assert_eq!(a, "http://rd.example.com:31114");
         assert_eq!(r, "rd.example.com:31117");
         let (h, a, r) = client_addrs("rd.example.com", "", "", "");
-        assert_eq!(h, "rd.example.com:21116");
+        // Default rendezvous port is omitted (client defaults to it).
+        assert_eq!(h, "rd.example.com");
         assert_eq!(a, "http://rd.example.com:21114");
         assert_eq!(r, "rd.example.com:21117");
         let (h, _, _) = client_addrs("rd.example.com:9999", "", "", "");
-        assert_eq!(h, "rd.example.com:21116");
+        assert_eq!(h, "rd.example.com");
     }
 
     #[test]
@@ -12845,7 +13159,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 3, 1));
+        assert_eq!(current_pro_version(), (1, 0, 4, 1));
     }
 
     #[test]
@@ -13891,6 +14205,58 @@ mod tests {
         )
         .await
         .status()
+    }
+
+    /// Concurrent first registrations: exactly one bootstrap-admin
+    /// claim wins, and no claim is possible once a user exists.
+    #[test]
+    fn bootstrap_admin_claim_single_winner() {
+        v39_block(async {
+            let (st, _path) = v39_test_state("bootstrap").await;
+            let (a, b, c, d) = tokio::join!(
+                claim_bootstrap_admin(&st.pool, "u1"),
+                claim_bootstrap_admin(&st.pool, "u2"),
+                claim_bootstrap_admin(&st.pool, "u3"),
+                claim_bootstrap_admin(&st.pool, "u4"),
+            );
+            assert_eq!([a, b, c, d].iter().filter(|x| **x).count(), 1);
+            create_user(&st.pool, "someone", "someone123")
+                .await
+                .expect("create user");
+            assert!(!claim_bootstrap_admin(&st.pool, "late").await);
+        });
+    }
+
+    /// Concurrent relay registrations with one link: exactly one
+    /// claim wins; releasing it makes the link claimable again.
+    #[test]
+    fn relay_token_claim_single_winner() {
+        v39_block(async {
+            let (st, _path) = v39_test_state("relayclaim").await;
+            let t = now();
+            crate::db::query(
+                "insert into relay_reg_tokens(token_id, link_key, created_by, created_at, expires_at) values(?, ?, ?, ?, ?)",
+            )
+            .bind("0123456789abcdef")
+            .bind("00".repeat(32))
+            .bind("admin")
+            .bind(t)
+            .bind(t + 3600)
+            .execute(&st.pool)
+            .await
+            .expect("insert token");
+            let (a, b, c, d) = tokio::join!(
+                claim_relay_token(&st.pool, "0123456789abcdef", t),
+                claim_relay_token(&st.pool, "0123456789abcdef", t),
+                claim_relay_token(&st.pool, "0123456789abcdef", t),
+                claim_relay_token(&st.pool, "0123456789abcdef", t),
+            );
+            assert_eq!([a, b, c, d].iter().filter(|x| **x).count(), 1);
+            release_relay_token(&st.pool, "0123456789abcdef", t).await;
+            assert!(claim_relay_token(&st.pool, "0123456789abcdef", t).await);
+            // Expired grants cannot be claimed.
+            assert!(!claim_relay_token(&st.pool, "0123456789abcdef", t + 7200).await);
+        });
     }
 
     #[test]
