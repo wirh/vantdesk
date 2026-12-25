@@ -7020,21 +7020,30 @@ async fn api_call_middleware<B>(
     // silently dropping the row.
     let pool = st.pool.clone();
     tokio::spawn(async move {
-        let _ = crate::db::query(
-            "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(now())
-        .bind(token_id)
-        .bind(&token_name)
-        .bind(&username)
-        .bind(&method)
-        .bind(&path)
-        .bind(status)
-        .bind(&ip)
-        .bind(duration_ms)
-        .bind(&ua)
-        .execute(&pool)
-        .await;
+        // Retry briefly: a transient SQLite lock must not drop the row.
+        for attempt in 0..5 {
+            let r = crate::db::query(
+                "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(now())
+            .bind(token_id)
+            .bind(&token_name)
+            .bind(&username)
+            .bind(&method)
+            .bind(&path)
+            .bind(status)
+            .bind(&ip)
+            .bind(duration_ms)
+            .bind(&ua)
+            .execute(&pool)
+            .await;
+            if r.is_ok() {
+                break;
+            }
+            if attempt < 4 {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        }
     });
     resp
 }
