@@ -128,6 +128,10 @@ docker compose up -d   # 或 docker run 重建
 
 Docker 部署不走控制台一键更新（一键更新只换宿主机上的 hbbs 二进制）。
 
+国内拉取慢时优先用 Docker Hub 镜像（`tesx/vantdesk` / `tesx/vantdesk-classic`）并给 Docker daemon 配 `registry-mirrors` 加速器（加速器只对 Docker Hub 生效，GHCR 不走）；加速站自选，本文不背书具体站点。`docker-compose.yml` 已带 `pull_policy: always`，更新一条命令：`docker compose pull && docker compose up -d`，也可挂宿主机 cron / systemd timer 定时执行同一条。
+
+可选自动更新（默认不启用）：维护中的 Watchtower fork `nickfedor/watchtower` 只对打了 label 的容器启用、跟 `latest`、开 cleanup；原版 containrrr/watchtower 已归档停维护，无需再用。只通知不自动换可用 Diun。注意自动更新组件挂 `docker.sock` 等于宿主机 root 权限，无人值守跨版本升级无人工确认，启用前自行评估。
+
 ### 升级到 v46.1（数据迁移）
 
 v46 及更早的镜像有个缺陷：hbbs/hbbr 启动时把工作目录锚到二进制所在目录 `/usr/bin`，运行时数据（密钥、账号库、日志）写进了容器内的 `/usr/bin`，`/data` 卷（经典镜像是 `./data`）始终为空。升级到 v46.1 前，先把旧容器里的数据拷出来，否则重建容器后数据丢失：密钥变了，已配好的客户端连不上；账号库丢了，账号与 API key 全没了。旧容器已删则数据无法找回。

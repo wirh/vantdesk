@@ -89,7 +89,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.5";
+const PRO_VERSION: &str = "1.0.6";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -7225,9 +7225,11 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         return forbidden();
     }
     let tpl_ready = st.templates_dir.join("rustdesk-windows.exe").exists();
-    jresp(
-        StatusCode::OK,
-        json!({
+    let mirror_on = mirror_enabled_setting(
+        &get_setting(&st.pool, "github_mirror_enabled").await,
+        download_region(),
+    );
+    let mut body = json!({
             "ok": true,
             "settings": {
                 "public_host": get_setting(&st.pool, "public_host").await,
@@ -7288,8 +7290,13 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
             "template_ready": tpl_ready,
             "template_version": get_setting(&st.pool, "tpl_version").await,
             "ports": effective_ports(),
-        }),
-    )
+        });
+    // Inserted after the macro: one more field inside it exceeds
+    // the json! recursion limit.
+    if let Some(settings) = body.get_mut("settings").and_then(|v| v.as_object_mut()) {
+        settings.insert("github_mirror_enabled".into(), json!(mirror_on));
+    }
+    jresp(StatusCode::OK, body)
 }
 
 async fn settings_post(
@@ -7350,6 +7357,17 @@ async fn settings_post(
     }
     if let Err(e) = set_setting(&st.pool, "github_mirror", &sfield(&v, "github_mirror")).await {
         return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+    }
+    if let Some(en) = v.get("github_mirror_enabled").and_then(|x| x.as_bool()) {
+        if let Err(e) = set_setting(
+            &st.pool,
+            "github_mirror_enabled",
+            if en { "1" } else { "0" },
+        )
+        .await
+        {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+        }
     }
     let allow_reg = v
         .get("allow_register")
@@ -8198,61 +8216,63 @@ fn mirror_prefixes(custom: &str) -> Vec<String> {
     out
 }
 
-/// Ordered download candidates for one GitHub URL, in the detected
-/// region's try order. The admin's custom mirror (explicit config)
-/// always goes first; the region only decides the relative order of
-/// the built-in mirrors and the direct connection: mirrors first in
-/// China (and when the region is unknown — fail-open), direct first
-/// abroad. Shared by the template download and the one-click updater:
-/// both download from the same server on the same network, so one
-/// order serves both.
-fn github_candidates(custom: &str, direct: &str) -> Vec<(String, String)> {
-    github_candidates_for(custom, direct, download_region())
+/// Whether mirror acceleration is on. An explicit admin setting
+/// ("1"/"0") wins; unset keeps the pre-switch behaviour by region:
+/// on in mainland China (and when the region is unknown), off
+/// abroad where direct GitHub was already tried first.
+fn mirror_enabled_setting(raw: &str, region: DownloadRegion) -> bool {
+    match raw.trim() {
+        "1" => true,
+        "0" => false,
+        _ => region != DownloadRegion::Abroad,
+    }
 }
 
-fn github_candidates_for(
-    custom: &str,
-    direct: &str,
-    region: DownloadRegion,
-) -> Vec<(String, String)> {
+/// Ordered download candidates for one GitHub URL under the global
+/// mirror-acceleration switch. Switch on: mirrors only (custom
+/// first, then built-ins), no direct fallback. Switch off: direct
+/// only. The bool marks mirror candidates, which use the stricter
+/// stall threshold in `download_to_file`. Shared by the template
+/// download and the one-click updater.
+fn github_candidates(custom: &str, direct: &str, enabled: bool) -> Vec<(String, String, bool)> {
+    if !enabled {
+        return vec![("直连 GitHub".to_string(), direct.to_string(), false)];
+    }
     let mut out = Vec::new();
     if !custom.is_empty() {
         out.push((
             format!("自定义镜像 {custom}"),
             format!("{custom}/{direct}"),
+            true,
         ));
     }
-    let mirrors: Vec<(String, String)> = GH_MIRRORS
-        .iter()
-        .map(|m| (m.to_string(), format!("{m}{direct}")))
-        .collect();
-    let direct_entry = ("直连 GitHub".to_string(), direct.to_string());
-    match region {
-        DownloadRegion::Abroad => {
-            out.push(direct_entry);
-            out.extend(mirrors);
-        }
-        // China and Unknown: mirrors first.
-        _ => {
-            out.extend(mirrors);
-            out.push(direct_entry);
-        }
+    for m in GH_MIRRORS {
+        out.push((m.to_string(), format!("{m}{direct}"), true));
     }
     out
 }
 
-/// The admin-configured GitHub mirror prefix (trimmed, no trailing
-/// '/'), read from settings. The background download threads have no
-/// async runtime, so this builds a throwaway one like the template job.
-fn custom_mirror(st: &ApiState) -> String {
+/// The admin mirror config: custom prefix (trimmed, no trailing
+/// '/') and whether acceleration is enabled. The background
+/// download threads have no async runtime, so this builds a
+/// throwaway one like the template job.
+fn mirror_config(st: &ApiState) -> (String, bool) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build();
-    let raw = match rt {
-        Ok(rt) => rt.block_on(get_setting(&st.pool, "github_mirror")),
-        Err(_) => String::new(),
+    let (raw, raw_en) = match rt {
+        Ok(rt) => rt.block_on(async {
+            (
+                get_setting(&st.pool, "github_mirror").await,
+                get_setting(&st.pool, "github_mirror_enabled").await,
+            )
+        }),
+        Err(_) => (String::new(), String::new()),
     };
-    raw.trim().trim_end_matches('/').to_string()
+    (
+        raw.trim().trim_end_matches('/').to_string(),
+        mirror_enabled_setting(&raw_en, download_region()),
+    )
 }
 
 /// GET a small JSON document with the built-in downloader (one attempt).
@@ -8277,10 +8297,10 @@ fn tpl_final_path(st: &ApiState) -> PathBuf {
 /// On failure returns the last transport error; callers add their own
 /// context (the template page and the downloads endpoint word the
 /// failure differently).
-fn fetch_latest_release_json(custom: &str) -> Result<Value, String> {
+fn fetch_latest_release_json(custom: &str, enabled: bool) -> Result<Value, String> {
     let api_url = "https://api.github.com/repos/rustdesk/rustdesk/releases/latest";
     let mut last_err = String::new();
-    for (_label, u) in github_candidates(custom, api_url) {
+    for (_label, u, _m) in github_candidates(custom, api_url, enabled) {
         match fetch_bytes(&u, 20) {
             Ok(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
@@ -8294,8 +8314,8 @@ fn fetch_latest_release_json(custom: &str) -> Result<Value, String> {
 
 /// Resolve the latest official client version and the installer size from
 /// the GitHub API (small JSON).
-fn resolve_latest(custom: &str) -> Result<(String, u64), String> {
-    let v = fetch_latest_release_json(custom).map_err(|e| {
+fn resolve_latest(custom: &str, enabled: bool) -> Result<(String, u64), String> {
+    let v = fetch_latest_release_json(custom, enabled).map_err(|e| {
         format!("无法获取官方版本信息（GitHub API 不可达）：{e}。可在上方手动填写版本号后重试")
     })?;
     let version = v
@@ -8472,6 +8492,7 @@ fn client_downloads_cache_fresh(fetched_at: std::time::Instant) -> bool {
 fn refresh_client_downloads(
     st: &ApiState,
     custom: &str,
+    enabled: bool,
 ) -> Result<(String, Vec<ClientDownload>), String> {
     if let Ok(guard) = st.dl_cache.lock() {
         if let Some((at, version, downloads)) = guard.as_ref() {
@@ -8480,7 +8501,7 @@ fn refresh_client_downloads(
             }
         }
     }
-    let v = fetch_latest_release_json(custom)
+    let v = fetch_latest_release_json(custom, enabled)
         .map_err(|e| format!("无法获取官方客户端版本信息：{e}"))?;
     let (version, downloads) = parse_client_downloads(&v)?;
     if let Ok(mut guard) = st.dl_cache.lock() {
@@ -8494,11 +8515,17 @@ fn refresh_client_downloads(
 }
 
 /// Stream `url` to `dest` with the built-in downloader, aborting when
-/// the transfer stalls (no data for 20 s, or below ~10 KB/s over a 15 s
-/// window) or exceeds `max_time` overall, so the caller can fail over
-/// to the next mirror. The body is written incrementally, so the status
+/// the transfer stalls (no data for 20 s, or below `min_bps` over a
+/// 15 s window: ~50 KB/s for mirror candidates, ~10 KB/s direct) or
+/// exceeds `max_time` overall, so the caller can fail over to the
+/// next source. The body is written incrementally, so the status
 /// endpoint keeps reporting progress from the partial file's size.
-fn download_to_file(url: &str, dest: &std::path::Path, max_time: u64) -> Result<(), String> {
+fn download_to_file(
+    url: &str,
+    dest: &std::path::Path,
+    max_time: u64,
+    min_bps: f64,
+) -> Result<(), String> {
     use std::io::Write;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -8559,8 +8586,11 @@ fn download_to_file(url: &str, dest: &std::path::Path, max_time: u64) -> Result<
             }
             if let Some((t0, b0)) = samples.front() {
                 let span = now.duration_since(*t0).as_secs_f64();
-                if span >= 15.0 && (total - b0) as f64 / span < 10240.0 {
-                    return Err("下载过慢（持续 15 秒低于 10 KB/s），已中止".to_string());
+                if span >= 15.0 && (total - b0) as f64 / span < min_bps {
+                    return Err(format!(
+                        "下载过慢（持续 15 秒低于 {} KB/s），已中止",
+                        (min_bps / 1024.0) as u64
+                    ));
                 }
             }
         }
@@ -8604,14 +8634,14 @@ fn run_template_job(st: Arc<ApiState>, version_req: String) {
             return;
         }
     }
-    let custom = custom_mirror(&st);
+    let (custom, mirror_on) = mirror_config(&st);
     let (version, total) = if !version_req.trim().is_empty() {
         (
             version_req.trim().trim_start_matches('v').to_string(),
             0u64,
         )
     } else {
-        match resolve_latest(&custom) {
+        match resolve_latest(&custom, mirror_on) {
             Ok(vs) => vs,
             Err(e) => {
                 finish_err(&st, e);
@@ -8646,12 +8676,12 @@ fn run_template_job(st: Arc<ApiState>, version_req: String) {
     }
     let direct =
         format!("https://github.com/rustdesk/rustdesk/releases/download/{version}/rustdesk-{version}-x86_64.exe");
-    let candidates = github_candidates(&custom, &direct);
+    let candidates = github_candidates(&custom, &direct, mirror_on);
     let mut last_err = String::new();
-    for (label, url) in candidates {
+    for (label, url, is_mirror) in candidates {
         set_job(&st, |j| j.source = label.clone());
         let _ = std::fs::remove_file(&part);
-        match download_to_file(&url, &part, 1800) {
+        match download_to_file(&url, &part, 1800, if is_mirror { 51200.0 } else { 10240.0 }) {
             Ok(()) => {
                 let len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
                 let size_ok = len >= 1_000_000 && (total == 0 || len == total);
@@ -8905,7 +8935,7 @@ fn legacy_update_asset_name(version: &str, platform: &str) -> String {
 /// last error is reported. In stub mode (PRO_UPDATE_BASE set) the URL
 /// is not a github.com URL, so no mirror can proxy it — fail fast
 /// instead of sending a localhost URL to five real mirrors.
-fn fetch_github_api(custom: &str, api_url: &str) -> Result<Value, String> {
+fn fetch_github_api(custom: &str, enabled: bool, api_url: &str) -> Result<Value, String> {
     match fetch_json(api_url, 15) {
         Ok(v) => return Ok(v),
         Err(e) => {
@@ -8913,6 +8943,9 @@ fn fetch_github_api(custom: &str, api_url: &str) -> Result<Value, String> {
                 return Err(e);
             }
             let mut last_err = e;
+            if !enabled {
+                return Err(last_err);
+            }
             for m in mirror_prefixes(custom) {
                 match fetch_json(&format!("{m}{api_url}"), 15) {
                     Ok(v) => return Ok(v),
@@ -9028,9 +9061,9 @@ fn fetch_redirect_tag(url: &str) -> Result<String, String> {
 /// version (formal or prerelease): /releases/latest never returns a
 /// prerelease, so the list is the only way to see them. Entries whose
 /// tag is not a vN.N.N tag are ignored.
-fn check_releases_list(custom: &str) -> Result<CheckOutcome, String> {
+fn check_releases_list(custom: &str, enabled: bool) -> Result<CheckOutcome, String> {
     let api_url = format!("{}/releases?per_page=100", update_api_base());
-    let v = fetch_github_api(custom, &api_url)?;
+    let v = fetch_github_api(custom, enabled, &api_url)?;
     let list = v
         .as_array()
         .ok_or_else(|| "GitHub 返回的发布列表格式不正确".to_string())?;
@@ -9065,21 +9098,29 @@ fn check_releases_list(custom: &str) -> Result<CheckOutcome, String> {
 /// failure. With `include_prerelease` the releases list is tried
 /// first; a failed list lookup falls through to the formal-only path
 /// below rather than failing the check outright.
-fn check_latest_release(custom: &str, include_prerelease: bool) -> Result<CheckOutcome, String> {
+fn check_latest_release(
+    custom: &str,
+    enabled: bool,
+    include_prerelease: bool,
+) -> Result<CheckOutcome, String> {
     if include_prerelease {
-        if let Ok(out) = check_releases_list(custom) {
+        if let Ok(out) = check_releases_list(custom, enabled) {
             return Ok(out);
         }
     }
     let api_url = format!("{}/releases/latest", update_api_base());
-    if let Ok(v) = fetch_github_api(custom, &api_url) {
+    if let Ok(v) = fetch_github_api(custom, enabled, &api_url) {
         return parse_release_json(&v);
     }
     let page = UPDATE_RELEASES_PAGE;
-    let mut page_urls: Vec<String> = mirror_prefixes(custom)
-        .into_iter()
-        .map(|m| format!("{m}{page}"))
-        .collect();
+    let mut page_urls: Vec<String> = if enabled {
+        mirror_prefixes(custom)
+            .into_iter()
+            .map(|m| format!("{m}{page}"))
+            .collect()
+    } else {
+        Vec::new()
+    };
     page_urls.push(page.to_string());
     for u in page_urls {
         if let Ok(tag) = fetch_redirect_tag(&u) {
@@ -9265,7 +9306,7 @@ fn run_update_job(st: Arc<ApiState>, version: String) {
         finish_err(&st, e.to_string());
         return;
     }
-    let custom = custom_mirror(&st);
+    let (custom, mirror_on) = mirror_config(&st);
     let api_url = format!("{}/releases/tags/{version}", update_api_base());
     let asset_prefix = update_asset_prefix();
     let asset_name = update_asset_name(&version, platform);
@@ -9279,7 +9320,7 @@ fn run_update_job(st: Arc<ApiState>, version: String) {
     // version and the compile-time platform only — never from caller
     // input — so the no-arbitrary-URL guarantee still holds.
     let (asset_url, total, matched_name, api_digest, sums_url) =
-        match fetch_github_api(&custom, &api_url) {
+        match fetch_github_api(&custom, mirror_on, &api_url) {
             Ok(release) => {
                 let mut url = String::new();
                 let mut size = 0u64;
@@ -9338,12 +9379,12 @@ fn run_update_job(st: Arc<ApiState>, version: String) {
     // and the API digest path does not depend on the sums file.)
     let sums_hash = {
         let cands = if sums_url.starts_with("https://github.com/") {
-            github_candidates(&custom, &sums_url)
+            github_candidates(&custom, &sums_url, mirror_on)
         } else {
-            vec![("直连".to_string(), sums_url.clone())]
+            vec![("直连".to_string(), sums_url.clone(), false)]
         };
         let mut found = None;
-        for (_label, u) in cands {
+        for (_label, u, _m) in cands {
             if let Ok(bytes) = fetch_bytes(&u, 20) {
                 let text = String::from_utf8_lossy(&bytes);
                 found = parse_sha256sums(&text, &matched_name)
@@ -9389,14 +9430,14 @@ fn run_update_job(st: Arc<ApiState>, version: String) {
     // URLs always start with the github.com prefix and keep the full
     // mirror chain.
     let candidates = if asset_url.starts_with("https://github.com/") {
-        github_candidates(&custom, &asset_url)
+        github_candidates(&custom, &asset_url, mirror_on)
     } else {
-        vec![("直连".to_string(), asset_url.clone())]
+        vec![("直连".to_string(), asset_url.clone(), false)]
     };
-    for (label, url) in candidates {
+    for (label, url, is_mirror) in candidates {
         set_upd_job(&st, |j| j.source = label.clone());
         let _ = std::fs::remove_file(&part);
-        match download_to_file(&url, &part, 1800) {
+        match download_to_file(&url, &part, 1800, if is_mirror { 51200.0 } else { 10240.0 }) {
             Ok(()) => {
                 let len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
                 let size_ok = len >= 1_000_000 && (total == 0 || len == total);
@@ -9520,18 +9561,22 @@ async fn update_check(
         .and_then(|b| b.as_bool())
         .unwrap_or(false);
     // Read the mirror setting with the handler's own async runtime —
-    // custom_mirror() builds a throwaway runtime and must only run on
+    // mirror_config() builds a throwaway runtime and must only run on
     // plain (non-tokio) threads like the download jobs.
     let custom = get_setting(&st.pool, "github_mirror")
         .await
         .trim()
         .trim_end_matches('/')
         .to_string();
+    let mirror_on = mirror_enabled_setting(
+        &get_setting(&st.pool, "github_mirror_enabled").await,
+        download_region(),
+    );
     // The check can take a while when every source is slow (direct
     // API, then each mirror, then the redirect fallback), so it runs
     // on a blocking thread instead of an API worker.
     let res =
-        tokio::task::spawn_blocking(move || check_latest_release(&custom, include_prerelease))
+        tokio::task::spawn_blocking(move || check_latest_release(&custom, mirror_on, include_prerelease))
             .await;
     match res {
         Ok(Ok(out)) => {
@@ -10094,23 +10139,27 @@ async fn client_downloads(
         return unauthorized();
     }
     // Read the mirror setting with the handler's own async runtime —
-    // custom_mirror() builds a throwaway runtime and must only run on
+    // mirror_config() builds a throwaway runtime and must only run on
     // plain (non-tokio) threads like the download jobs.
     let custom = get_setting(&st.pool, "github_mirror")
         .await
         .trim()
         .trim_end_matches('/')
         .to_string();
+    let mirror_on = mirror_enabled_setting(
+        &get_setting(&st.pool, "github_mirror_enabled").await,
+        download_region(),
+    );
     let st2 = st.clone();
     let custom2 = custom.clone();
     let res =
-        tokio::task::spawn_blocking(move || refresh_client_downloads(&st2, &custom2)).await;
+        tokio::task::spawn_blocking(move || refresh_client_downloads(&st2, &custom2, mirror_on)).await;
     let (version, downloads) = match res {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return err_resp(StatusCode::BAD_GATEWAY, &e),
         Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
-    let prefixes = mirror_prefixes(&custom);
+    let prefixes = if mirror_on { mirror_prefixes(&custom) } else { Vec::new() };
     let mut platforms: Vec<Value> = downloads
         .iter()
         .map(|d| {
@@ -13209,7 +13258,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 5, 1));
+        assert_eq!(current_pro_version(), (1, 0, 6, 1));
     }
 
     #[test]
@@ -13298,49 +13347,35 @@ mod tests {
 
     #[test]
     fn update_mirror_candidates() {
-        // Region-explicit: the China order is the long-standing one
-        // (custom mirror, built-in mirrors, direct last).
-        let cs = github_candidates_for("", "https://github.com/x/y", DownloadRegion::China);
-        assert_eq!(cs.len(), 6); // 5 built-in mirrors + direct
+        // Switch on: mirrors only (custom first, then built-ins).
+        let cs = github_candidates("", "https://github.com/x/y", true);
+        assert_eq!(cs.len(), 5);
         assert_eq!(cs[0].0, "https://gh-proxy.com/");
         assert_eq!(cs[0].1, "https://gh-proxy.com/https://github.com/x/y");
-        assert_eq!(cs[5].0, "直连 GitHub");
-        assert_eq!(cs[5].1, "https://github.com/x/y");
-        let cs = github_candidates_for(
-            "https://m.example",
-            "https://github.com/x/y",
-            DownloadRegion::China,
-        );
-        assert_eq!(cs.len(), 7);
+        assert!(cs.iter().all(|c| c.2));
+        let cs = github_candidates("https://m.example", "https://github.com/x/y", true);
+        assert_eq!(cs.len(), 6);
         assert_eq!(cs[0].0, "自定义镜像 https://m.example");
-        assert_eq!(cs[0].1, "https://m.example/https://github.com/x/y");
+        // Switch off: direct only, custom mirror ignored.
+        let cs = github_candidates("https://m.example", "https://github.com/x/y", false);
+        assert_eq!(cs.len(), 1);
+        assert_eq!(cs[0].0, "直连 GitHub");
+        assert_eq!(cs[0].1, "https://github.com/x/y");
+        assert!(!cs[0].2);
         let ps = mirror_prefixes("https://m.example");
         assert_eq!(ps[0], "https://m.example/");
         assert!(ps.iter().all(|p| p.ends_with('/')));
     }
 
     #[test]
-    fn github_candidates_region_order() {
-        let direct = "https://github.com/x/y";
-        // Abroad: custom mirror first, then direct, then built-ins.
-        let cs = github_candidates_for("", direct, DownloadRegion::Abroad);
-        assert_eq!(cs.len(), 6);
-        assert_eq!(cs[0].0, "直连 GitHub");
-        assert_eq!(cs[0].1, direct);
-        assert_eq!(cs[1].0, "https://gh-proxy.com/");
-        assert_eq!(cs[5].0, "https://ghps.cc/");
-        let cs = github_candidates_for("https://m.example", direct, DownloadRegion::Abroad);
-        assert_eq!(cs.len(), 7);
-        assert_eq!(cs[0].0, "自定义镜像 https://m.example");
-        assert_eq!(cs[1].0, "直连 GitHub");
-        // Unknown: fail-open, same order as China.
-        let china = github_candidates_for("", direct, DownloadRegion::China);
-        let unknown = github_candidates_for("", direct, DownloadRegion::Unknown);
-        assert_eq!(china, unknown);
-        let china_c = github_candidates_for("https://m.example", direct, DownloadRegion::China);
-        let unknown_c =
-            github_candidates_for("https://m.example", direct, DownloadRegion::Unknown);
-        assert_eq!(china_c, unknown_c);
+    fn mirror_switch_default_by_region() {
+        // Unset: China/Unknown on, Abroad off (pre-switch behaviour).
+        assert!(mirror_enabled_setting("", DownloadRegion::China));
+        assert!(mirror_enabled_setting("", DownloadRegion::Unknown));
+        assert!(!mirror_enabled_setting("", DownloadRegion::Abroad));
+        // Explicit setting wins over region.
+        assert!(!mirror_enabled_setting("0", DownloadRegion::China));
+        assert!(mirror_enabled_setting("1", DownloadRegion::Abroad));
     }
 
     #[test]

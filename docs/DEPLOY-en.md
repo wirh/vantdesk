@@ -120,6 +120,10 @@ docker compose up -d   # or recreate with docker run
 
 Docker deployments do not use the console's one-click updater (it only swaps the hbbs binary on a host install).
 
+Where pulling is slow, prefer the Docker Hub images (`tesx/vantdesk` / `tesx/vantdesk-classic`) with a daemon `registry-mirrors` accelerator (accelerators only apply to Docker Hub, not GHCR); pick your own accelerator — none is endorsed here. `docker-compose.yml` already sets `pull_policy: always`; updating is one command, `docker compose pull && docker compose up -d`, which can also run on a host cron / systemd timer.
+
+Optional auto-update (off by default): the maintained Watchtower fork `nickfedor/watchtower`, scoped by label to these containers, following `latest` with cleanup on; the original containrrr/watchtower is archived and unmaintained. For notify-only, use Diun. Note an auto-updater mounting `docker.sock` effectively has host root, and unattended cross-version upgrades skip human confirmation — evaluate before enabling.
+
 ### Upgrading to v46.1 (data migration)
 
 Images v46 and earlier have a defect: on startup, hbbs/hbbr anchored the working directory to the binary directory `/usr/bin`, so runtime data (keys, account databases, logs) went into `/usr/bin` inside the container while the `/data` volume (`./data` for the classic image) stayed empty. Copy the data out of the old container before upgrading to v46.1, or it is lost when the container is recreated: a new key means already-configured clients can no longer connect, and a lost account database means all accounts and API keys are gone. If the old container is already deleted, the data is unrecoverable.

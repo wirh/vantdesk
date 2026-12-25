@@ -18,6 +18,8 @@ Go 实现，只用标准库 + `golang.org/x/sys`（Windows 服务与私钥文件
 | `logs/relay-agent.log` | 代理日志（追加，`2006-01-02 15:04:05` 时间戳） |
 | `logs/hbbr.log` | hbbr 自己的日志（hbbr 内置 logger 写） |
 | `logs/hbbr.out` | hbbr 子进程 stdout/stderr（另存一份，避免与 hbbr.log 重复） |
+| `hbbr.bak` / `relay-agent.bak` | `update` 保留的上一版二进制（健康检查失败时自动回滚用） |
+| `update-staging/` | `update` 的暂存目录（下载与解压，完成后删除） |
 | `install-relay.sh` | Linux 安装脚本：注册 systemd 服务 `rustdesk-relay-agent` |
 | `install-service.bat` / `service.bat` / `uninstall-service.bat` | Windows 服务安装/管理/卸载脚本（GBK + CRLF） |
 
@@ -28,6 +30,8 @@ relay-agent register --link <注册链接> [--name <名>] [--address <公网地�
 relay-agent register --server <url> --token <rrt_...> --key <64hex> [--name <名>] [--address <公网地址>]
 relay-agent run        前台运行：监督 hbbr 并向服务端心跳
 relay-agent info       打印注册信息与 hbbr 状态
+relay-agent update [--mirror] [--mirror-prefix <前缀>]
+                       更新到最新正式版（见下「命令行更新」）
 relay-agent version    打印代理版本
 relay-agent install / uninstall / start / stop / restart / status  （仅 Windows，服务管理）
 ```
@@ -77,6 +81,45 @@ hbbr 不校验任何密钥**（上游默认行为），所以 `-k -` 是必须�
 绝不放一个无密钥的中继出去；注意 `-k -` 在文件缺失时会自动生成新密钥对，
 正是这个守卫要防的情况。
 
+## 命令行更新
+
+在中继包目录里运行（Linux 通常需 sudo 以便重启 systemd 服务，Windows
+需管理员；存量旧版 agent 没有此命令，首次升级仍需手动换一次二进制）：
+
+```text
+relay-agent update                        # 只直连 GitHub 下载
+relay-agent update --mirror               # 直接走内置 GitHub 加速镜像
+relay-agent update --mirror-prefix https://gh-proxy.com   # 自定义镜像优先
+```
+
+流程：查 GitHub `wirh/vantdesk` 最新正式版（`releases/latest`，直连
+优先、失败走镜像，与服务端一致）→ 与构建注入的当前版本比较（已是
+最新或更高则不动作、不降级）→ 下载本平台中继包
+`vantdesk-relay-{platform}-vX.Y.Z.zip` → SHA-256 校验 → 解压暂存 →
+停服替换 `hbbr` 与 `relay-agent` → 重启 → 健康检查。
+
+- 下载源语义与服务端镜像开关一致：不带 `--mirror` 只直连；带
+  `--mirror` 直接走镜像（自定义前缀优先，其次五个内置镜像），20 秒
+  无数据或 15 秒窗口低于约 50 KB/s 自动切下一个镜像；指定
+  `--mirror-prefix` 即按镜像下载。
+- 校验 fail-closed：GitHub API 的 asset digest 与 `SHA256SUMS.txt`
+  互核，都在须一致、只有一个用那个、都取不到取消更新；逐源校验，
+  不符丢弃该源换下一个。
+- 解压只取 `hbbr` 与 `relay-agent` 两个文件（白名单，条目路径不作
+  文件系统路径，防路径穿越）；`agent.json`、`relay.env`、
+  `id_ed25519(.pub)`、`logs/` 一律不动，无需重新注册。暂存的新版
+  二进制先试运行并核对版本号，不符不替换。
+- 替换前旧二进制备份为 `.bak` 并保留一份；重启后健康检查（服务
+  运行中，且更新前 hbbr 控制台有响应时更新后也要有响应）失败自动
+  用 `.bak` 回滚并再重启。更新锁文件防两个 update 并发。
+- Linux 有 systemd 服务 `rustdesk-relay-agent` 时自动停服/启服；
+  无 systemd（前台运行、OpenWrt 等）只替换文件并提示手动重启，
+  重启前旧版继续运行，此路径无自动回滚。Windows 在控制台手动运行
+  `relay-agent.exe update`：停 `RustDeskRelayAgent` 服务、替换、再
+  启动；服务此前未运行时替换后不自动启动。
+- 平台识别靠构建注入的包平台（见「构建」）；未注入时按
+  GOOS/GOARCH 加 aarch64 的 musl/glibc 加载器探测兜底。
+
 ## 密钥保管
 
 - **注册链接即凭证**：链接里同时包含一次性 token 与 32 字节对称密钥
@@ -103,7 +146,17 @@ export PATH=$HOME/workspace/tools/go/bin:$PATH
 cd relayagent
 go test ./...
 go vet ./...
-CGO_ENABLED=0 go build -o relay-agent-linux-amd64 .
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o relay-agent-windows-amd64.exe .
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o relay-agent-linux-arm64 .
+```
+
+发布构建必须用 ldflags 注入发布版本与包平台（`update` 靠它判断
+是否最新、下载哪个平台包；未注入时版本回退 `1.0.0`，且暂存校验会
+拒绝未注入版本号的更新包）。aarch64 的 glibc/musl 两个包不能共用
+同一个 agent 二进制，须各构建一份：
+
+```sh
+VER=1.0.6   # 本次发布版本
+CGO_ENABLED=0 go build -ldflags "-X main.agentVersion=$VER -X main.buildPlatform=linux-x86_64-glibc" -o relay-agent-linux-amd64 .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-X main.agentVersion=$VER -X main.buildPlatform=windows-x86_64" -o relay-agent-windows-amd64.exe .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "-X main.agentVersion=$VER -X main.buildPlatform=linux-aarch64-glibc" -o relay-agent-linux-arm64-glibc .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "-X main.agentVersion=$VER -X main.buildPlatform=linux-aarch64-musl" -o relay-agent-linux-arm64-musl .
 ```

@@ -22,7 +22,7 @@ func runDefault() int {
 	if err := svc.Run(svcName, relayService{}); err != nil {
 		fmt.Println("无法以服务方式运行（本程序应由 Windows 服务管理器启动，或用 run 命令前台运行）。")
 		fmt.Println()
-		fmt.Print(usage)
+		fmt.Print(usageText())
 		time.Sleep(3 * time.Second)
 		return 1
 	}

@@ -36,7 +36,7 @@ spec:
       containers:
         - name: vantdesk
           image: tesx/vantdesk:latest
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           env:
             # 必填：改成客户端能连到的服务器公网域名或 IP（即下方
             # Service 的对外地址），不要带协议头；端口省略时默认 21117。

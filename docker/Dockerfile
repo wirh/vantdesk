@@ -1,4 +1,4 @@
-FROM busybox:stable
+FROM busybox:1.38.0
 
 ARG S6_OVERLAY_VERSION=3.2.0.0
 ARG S6_ARCH=x86_64
@@ -10,7 +10,13 @@ RUN \
   rm /tmp/s6-overlay*.tar.xz && \
   ln -s /run /var/run
 
-COPY rootfs /
+# Split layers: scripts/config change rarely, hbbs changes most
+# releases, hbbr rarely — separate COPYs let updates pull only the
+# changed binary layer instead of the whole rootfs.
+COPY rootfs/etc /etc
+COPY rootfs/usr/bin/healthcheck.sh /usr/bin/healthcheck.sh
+COPY rootfs/usr/bin/hbbs /usr/bin/hbbs
+COPY rootfs/usr/bin/hbbr /usr/bin/hbbr
 
 ENV RELAY=relay.example.com
 ENV ENCRYPTED_ONLY=0
