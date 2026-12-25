@@ -548,7 +548,7 @@ const I18N={zh:{
 'gen.mode':'模式','gen.mode_install':'安装模式（双击安装并写入配置）','gen.mode_portable':'便携模式（双击直接运行，不安装）',
 'gen.label':'备注（可选）','gen.label_ph':'如：公司办公电脑','gen.btn':'生成 Windows 客户端',
 'gen.file':'文件','gen.remark':'备注','gen.by':'生成者','gen.time':'生成时间',
-'gen.link':'下载链接',
+'gen.link':'下载链接','gen.full_link':'复制完整链接',
 'gen.empty_admin':'尚未生成。先在「服务器设置」里填公网地址并下载模板。',
 'gen.empty_user':'尚未生成。生成前需管理员先在服务器设置里填公网地址并下载模板。',
 'gen.failed':'生成失败',
@@ -779,7 +779,7 @@ const I18N={zh:{
 'gen.mode':'Mode','gen.mode_install':'Install (double-click installs and writes config)','gen.mode_portable':'Portable (double-click runs, no install)',
 'gen.label':'Remark (optional)','gen.label_ph':'e.g. office PC','gen.btn':'Generate Windows Client',
 'gen.file':'File','gen.remark':'Remark','gen.by':'Created by','gen.time':'Created',
-'gen.link':'Download link',
+'gen.link':'Download link','gen.full_link':'Copy full link',
 'gen.empty_admin':'Nothing generated yet. Fill in the public address in Server Settings and download the template first.',
 'gen.empty_user':'Nothing generated yet. An admin must fill in the public address in Server Settings and download the template first.',
 'gen.failed':'Generation failed',
@@ -2679,7 +2679,7 @@ var qrcode = function() {
 <button data-s="settings" class="adminonly" title="服务器设置" data-i18n-title="nav.settings"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M11.8 4.2l-1.4 1.4M5.6 10.4l-1.4 1.4"/></svg></span><span class="nav-label" data-i18n="nav.settings">服务器设置</span></button>
 <button data-s="tokens" title="API key" data-i18n-title="nav.tokens"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="8" r="3"/><path d="M8.5 8H14M11.5 8v2.5M14 8v1.8"/></svg></span><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.4</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.5</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -4328,7 +4328,7 @@ async function loadGen(){
   GEN=j.clients;
   $('gen-list').innerHTML=j.clients.length?totalLine(j.clients.length)+tableOpen(t('gen.title'),[t('gen.file'),t('gen.remark'),t('gen.by'),t('gen.time'),t('gen.link'),t('usr.actions')],860,'class="gent"','<colgroup><col style="width:24%"><col style="width:10%"><col style="width:8%"><col style="width:15%"><col style="width:29%"><col style="width:14%"></colgroup>')+
     j.clients.map((c,i)=>`<tr><td class="fname">${esc(c.filename)}</td><td class="trunc" title="${esc(c.label||'-')}">${esc(c.label||'-')}</td><td class="trunc" title="${esc(c.created_by||'-')}">${esc(c.created_by||'-')}</td><td class="trunc" title="${esc(fmtTime(c.created_at))}">${fmtTime(c.created_at)}</td>
-    <td><div class="dl"><input class="mono" readonly value="${esc(c.download_url)}"><button class="ghost" onclick="copyText(this.closest('.dl').querySelector('input').value,this)">${t('app.copy')}</button><button class="ghost" onclick="window.open(this.closest('.dl').querySelector('input').value,'_blank')">${t('app.download')}</button></div></td>
+    <td><div class="dl"><input class="mono" readonly value="${esc(c.short_link||c.download_url)}" title="${esc(c.download_url)}"><button class="ghost" onclick="copyText(this.closest('.dl').querySelector('input').value,this)">${t('app.copy')}</button><button class="ghost" onclick="window.open(this.closest('.dl').querySelector('input').value,'_blank')">${t('app.download')}</button></div><button class="linkbtn" onclick="copyText(GEN[${i}].download_url,this)">${t('gen.full_link')}</button></td>
     <td class="nowrap"><button class="linkbtn danger" onclick="gdel(${i})">${t('app.delete')}</button></td></tr>`).join('')+TABLE_CLOSE:'<p class="muted">'+(ME.is_admin?t('gen.empty_admin'):t('gen.empty_user'))+'</p>';
 }
 async function loadCfg(){

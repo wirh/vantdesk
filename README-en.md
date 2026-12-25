@@ -20,7 +20,7 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 
 ![Device groups](docs/images/console-groups-en.png)
 
-**Generate client**: one-click generation of an official client with the server address and key pre-bound, in install mode by default (double-click installs and writes the configuration) or portable mode (double-click runs without installing); each generation yields a tokenized download link, and deleting the generation record invalidates the link; any signed-in user can generate for themselves
+**Generate client**: one-click generation of an official client with the server address and key pre-bound, in install mode by default (double-click installs and writes the configuration) or portable mode (double-click runs without installing); each generation yields a tokenized short download link (the full link keeps working too), and deleting the generation record invalidates the link; any signed-in user can generate for themselves
 - **Manual config card + config QR code**: the console shows the ID server / relay server / API server / key directly, so existing official clients can join by filling in the four values; the Android client imports the config by scanning the QR code
 - **One-click copy config**: generates a config string in the same format as the official Pro console's — paste it into the official client to import
 - **Audit logs**: connection audit, file-transfer audit and alarm audit, all exportable to CSV under the current filter; an in-progress session can be force-disconnected from the console

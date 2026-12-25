@@ -89,7 +89,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.4";
+const PRO_VERSION: &str = "1.0.5";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -10020,12 +10020,14 @@ async fn gen_client(
     match do_generate(&st, &u.username, &label, install).await {
         Ok((filename, token)) => {
             log_op(&st, &u.username, "", "gen_client", &filename).await;
+            let base = download_base(&st, &headers).await;
             jresp(
                 StatusCode::OK,
                 json!({
                     "ok": true,
                     "filename": filename,
-                    "download_url": format!("{}/dl/{token}/{filename}", download_base(&st, &headers).await),
+                    "download_url": format!("{base}/dl/{token}/{filename}"),
+                    "short_link": format!("{base}/dl/{token}"),
                 }),
             )
         }
@@ -10160,6 +10162,7 @@ async fn gen_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap) -
                 "created_by": r.try_get::<String, _>("created_by").unwrap_or_default(),
                 "created_at": r.try_get::<i64, _>("created_at").unwrap_or(0),
                 "download_url": format!("{base}/dl/{token}/{filename}"),
+                "short_link": format!("{base}/dl/{token}"),
             })
         })
         .collect();
@@ -10235,6 +10238,36 @@ async fn download(
     if row.is_none() {
         return err_resp(StatusCode::NOT_FOUND, "下载链接无效或已删除");
     }
+    serve_gen_client(&st, &filename).await
+}
+
+/// Token-only short link (issue #28): the long form exceeded the
+/// Windows shortcut wizard's ~260-char input and got silently
+/// truncated. The token is the 128-bit secret; the filename is not
+/// a security component, so looking it up by token adds no exposure.
+/// The long /dl/:token/:filename route stays for issued links.
+async fn download_short(
+    Extension(st): Extension<Arc<ApiState>>,
+    Path(token): Path<String>,
+) -> Response {
+    let row = crate::db::query("select filename from gen_clients where token=?")
+        .bind(&token)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten();
+    let filename: String = match row {
+        Some(r) => r.try_get("filename").unwrap_or_default(),
+        None => return err_resp(StatusCode::NOT_FOUND, "下载链接无效或已删除"),
+    };
+    if filename.contains('/') || filename.contains('\\') || filename.contains("..") {
+        return err_resp(StatusCode::NOT_FOUND, "文件不存在");
+    }
+    serve_gen_client(&st, &filename).await
+}
+
+async fn serve_gen_client(st: &ApiState, filename: &str) -> Response {
+    let filename = filename.to_string();
     let path = st.clients_dir.join(&filename);
     let file = match tokio::fs::File::open(&path).await {
         Ok(f) => f,
@@ -12079,6 +12112,7 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
             .route("/api/currentUser", post(current_user))
             .route("/api/ab", get(ab_get).post(ab_post))
             .route("/dl/:token/:filename", get(download))
+            .route("/dl/:token", get(download_short))
             // connection audit records posted by the controlled side
             .route("/api/audit/conn", post(audit_conn_post))
             // file-transfer and alarm audit records, same reporter
@@ -13159,7 +13193,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 4, 1));
+        assert_eq!(current_pro_version(), (1, 0, 5, 1));
     }
 
     #[test]
