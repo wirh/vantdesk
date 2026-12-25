@@ -16891,12 +16891,12 @@ mod tests {
                 "GET /api/login-options HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n",
             )
             .await;
-            server.abort();
             // Recording happens in middleware after the response; on a
             // slow CI runner the last row can land after the client saw
-            // the reply, so poll briefly instead of reading once.
+            // the reply, so poll before aborting the server (aborting
+            // first would kill the still-pending recording task).
             let mut rows = Vec::new();
-            for _ in 0..50 {
+            for _ in 0..100 {
                 rows = crate::db::query(
                     "select token_id, token_name, username, method, path, status, ip, user_agent from api_call_log order by id",
                 )
@@ -16908,6 +16908,7 @@ mod tests {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
+            server.abort();
             assert_eq!(rows.len(), 3, "only valid-key calls recorded");
             let first = &rows[0];
             assert_eq!(first.try_get::<i64, _>("token_id").unwrap_or(0), tid);
