@@ -7014,21 +7014,28 @@ async fn api_call_middleware<B>(
     let started = std::time::Instant::now();
     let resp = next.run(req).await;
     let duration_ms = started.elapsed().as_millis() as i64;
-    let _ = crate::db::query(
-        "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(now())
-    .bind(token_id)
-    .bind(&token_name)
-    .bind(&username)
-    .bind(&method)
-    .bind(&path)
-    .bind(resp.status().as_u16() as i64)
-    .bind(&ip)
-    .bind(duration_ms)
-    .bind(&ua)
-    .execute(&st.pool)
-    .await;
+    let status = resp.status().as_u16() as i64;
+    // Detached: awaiting the insert here lets a client disconnect
+    // cancel this future after the response headers are flushed,
+    // silently dropping the row.
+    let pool = st.pool.clone();
+    tokio::spawn(async move {
+        let _ = crate::db::query(
+            "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(now())
+        .bind(token_id)
+        .bind(&token_name)
+        .bind(&username)
+        .bind(&method)
+        .bind(&path)
+        .bind(status)
+        .bind(&ip)
+        .bind(duration_ms)
+        .bind(&ua)
+        .execute(&pool)
+        .await;
+    });
     resp
 }
 
