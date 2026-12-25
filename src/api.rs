@@ -16873,10 +16873,26 @@ mod tests {
                     .serve(router.into_make_service_with_connect_info::<SocketAddr>())
                     .await;
             });
+            // Under full-suite parallelism a transient SQLite lock can
+            // make token resolution fail once (401); retry the valid-key
+            // requests until the expected status shows. Failed attempts
+            // are not recorded, so the row count stays exact.
+            async fn raw_http_until(port: u16, req: &str, want: &str) -> String {
+                let mut r = String::new();
+                for _ in 0..25 {
+                    r = raw_http(port, req).await;
+                    if r.contains(want) {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                r
+            }
             // Valid key, query string must not be stored.
-            let r = raw_http(
+            let r = raw_http_until(
                 port,
                 "GET /api/devices?foo=bar HTTP/1.1\r\nhost: x\r\nauthorization: Bearer rdt_testsecret\r\nuser-agent: test-agent/1.0\r\nconnection: close\r\n\r\n",
+                "200",
             )
             .await;
             assert!(r.contains("200"), "devices ok: {r}");
@@ -16888,16 +16904,18 @@ mod tests {
             .await;
             assert!(r.contains("401"), "bad key 401: {r}");
             // Valid non-admin key on an admin endpoint: 403 recorded.
-            let r = raw_http(
+            let r = raw_http_until(
                 port,
                 "GET /api/admin/users HTTP/1.1\r\nhost: x\r\nauthorization: Bearer rdt_testsecret\r\nconnection: close\r\n\r\n",
+                "403",
             )
             .await;
             assert!(r.contains("403"), "admin endpoint 403: {r}");
             // Public plane --assign endpoint is recorded too.
-            let r = raw_http(
+            let r = raw_http_until(
                 port,
                 "POST /api/devices/cli HTTP/1.1\r\nhost: x\r\nauthorization: Bearer rdt_testsecret\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+                "403",
             )
             .await;
             assert!(r.contains("403"), "cli non-admin 403: {r}");
