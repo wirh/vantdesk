@@ -15,6 +15,7 @@ RUN \
 # changed binary layer instead of the whole rootfs.
 COPY rootfs/etc /etc
 COPY rootfs/usr/bin/healthcheck.sh /usr/bin/healthcheck.sh
+COPY rootfs/usr/bin/rustdesk-utils /usr/bin/rustdesk-utils
 COPY rootfs/usr/bin/hbbs /usr/bin/hbbs
 COPY rootfs/usr/bin/hbbr /usr/bin/hbbr
 
