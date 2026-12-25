@@ -16943,7 +16943,17 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
             server.abort();
-            assert_eq!(rows.len(), 3, "only valid-key calls recorded");
+            let seen: Vec<String> = rows
+                .iter()
+                .map(|r| {
+                    format!(
+                        "{} {}",
+                        r.try_get::<String, _>("path").unwrap_or_default(),
+                        r.try_get::<i64, _>("status").unwrap_or(0)
+                    )
+                })
+                .collect();
+            assert_eq!(rows.len(), 3, "only valid-key calls recorded: {seen:?}");
             let first = &rows[0];
             assert_eq!(first.try_get::<i64, _>("token_id").unwrap_or(0), tid);
             assert_eq!(
