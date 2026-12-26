@@ -7015,36 +7015,30 @@ async fn api_call_middleware<B>(
     let resp = next.run(req).await;
     let duration_ms = started.elapsed().as_millis() as i64;
     let status = resp.status().as_u16() as i64;
-    // Detached: awaiting the insert here lets a client disconnect
-    // cancel this future after the response headers are flushed,
-    // silently dropping the row.
+    // Spawned, then awaited: the row is durable before the response
+    // is returned (no fire-and-forget race for readers), while the
+    // spawn keeps the insert alive if this future is dropped by a
+    // client disconnect mid-flight. One attempt only — the pool's
+    // busy_timeout already waits out transient SQLite locks.
     let pool = st.pool.clone();
-    tokio::spawn(async move {
-        // Retry briefly: a transient SQLite lock must not drop the row.
-        for attempt in 0..5 {
-            let r = crate::db::query(
-                "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            )
-            .bind(now())
-            .bind(token_id)
-            .bind(&token_name)
-            .bind(&username)
-            .bind(&method)
-            .bind(&path)
-            .bind(status)
-            .bind(&ip)
-            .bind(duration_ms)
-            .bind(&ua)
-            .execute(&pool)
-            .await;
-            if r.is_ok() {
-                break;
-            }
-            if attempt < 4 {
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            }
-        }
+    let insert = tokio::spawn(async move {
+        crate::db::query(
+            "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(now())
+        .bind(token_id)
+        .bind(&token_name)
+        .bind(&username)
+        .bind(&method)
+        .bind(&path)
+        .bind(status)
+        .bind(&ip)
+        .bind(duration_ms)
+        .bind(&ua)
+        .execute(&pool)
+        .await
     });
+    let _ = insert.await;
     resp
 }
 
@@ -16908,26 +16902,10 @@ mod tests {
                     .serve(router.into_make_service_with_connect_info::<SocketAddr>())
                     .await;
             });
-            // Under full-suite parallelism a transient SQLite lock can
-            // make token resolution fail once (401); retry the valid-key
-            // requests until the expected status shows. Failed attempts
-            // are not recorded, so the row count stays exact.
-            async fn raw_http_until(port: u16, req: &str, want: &str) -> String {
-                let mut r = String::new();
-                for _ in 0..25 {
-                    r = raw_http(port, req).await;
-                    if r.contains(want) {
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                }
-                r
-            }
             // Valid key, query string must not be stored.
-            let r = raw_http_until(
+            let r = raw_http(
                 port,
                 "GET /api/devices?foo=bar HTTP/1.1\r\nhost: x\r\nauthorization: Bearer rdt_testsecret\r\nuser-agent: test-agent/1.0\r\nconnection: close\r\n\r\n",
-                "200",
             )
             .await;
             assert!(r.contains("200"), "devices ok: {r}");
@@ -16939,18 +16917,16 @@ mod tests {
             .await;
             assert!(r.contains("401"), "bad key 401: {r}");
             // Valid non-admin key on an admin endpoint: 403 recorded.
-            let r = raw_http_until(
+            let r = raw_http(
                 port,
                 "GET /api/admin/users HTTP/1.1\r\nhost: x\r\nauthorization: Bearer rdt_testsecret\r\nconnection: close\r\n\r\n",
-                "403",
             )
             .await;
             assert!(r.contains("403"), "admin endpoint 403: {r}");
             // Public plane --assign endpoint is recorded too.
-            let r = raw_http_until(
+            let r = raw_http(
                 port,
                 "POST /api/devices/cli HTTP/1.1\r\nhost: x\r\nauthorization: Bearer rdt_testsecret\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
-                "403",
             )
             .await;
             assert!(r.contains("403"), "cli non-admin 403: {r}");
@@ -16960,23 +16936,14 @@ mod tests {
                 "GET /api/login-options HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n",
             )
             .await;
-            // Recording happens in middleware after the response; on a
-            // slow CI runner the last row can land after the client saw
-            // the reply, so poll before aborting the server (aborting
-            // first would kill the still-pending recording task).
-            let mut rows = Vec::new();
-            for _ in 0..100 {
-                rows = crate::db::query(
-                    "select token_id, token_name, username, method, path, status, ip, user_agent from api_call_log order by id",
-                )
-                .fetch_all(&st.pool)
-                .await
-                .expect("call rows");
-                if rows.len() >= 3 {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            }
+            // Recording is awaited in middleware before the response
+            // returns, so rows are already durable here.
+            let rows = crate::db::query(
+                "select token_id, token_name, username, method, path, status, ip, user_agent from api_call_log order by id",
+            )
+            .fetch_all(&st.pool)
+            .await
+            .expect("call rows");
             server.abort();
             let seen: Vec<String> = rows
                 .iter()

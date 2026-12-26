@@ -154,9 +154,6 @@ go vet ./...
 同一个 agent 二进制，须各构建一份：
 
 ```sh
-VER=1.0.6   # 本次发布版本
-CGO_ENABLED=0 go build -ldflags "-X main.agentVersion=$VER -X main.buildPlatform=linux-x86_64-glibc" -o relay-agent-linux-amd64 .
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-X main.agentVersion=$VER -X main.buildPlatform=windows-x86_64" -o relay-agent-windows-amd64.exe .
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "-X main.agentVersion=$VER -X main.buildPlatform=linux-aarch64-glibc" -o relay-agent-linux-arm64-glibc .
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "-X main.agentVersion=$VER -X main.buildPlatform=linux-aarch64-musl" -o relay-agent-linux-arm64-musl .
+./build-release.sh          # 版本自动取 PRO_VERSION，产物在 dist/
+VER=1.0.7 OUT=/tmp/out ./build-release.sh   # 覆盖版本/输出目录
 ```
