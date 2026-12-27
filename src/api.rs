@@ -7483,25 +7483,37 @@ async fn api_call_middleware<B>(
     // Spawned, then awaited: the row is durable before the response
     // is returned (no fire-and-forget race for readers), while the
     // spawn keeps the insert alive if this future is dropped by a
-    // client disconnect mid-flight. One attempt only — the pool's
-    // busy_timeout already waits out transient SQLite locks.
+    // client disconnect mid-flight. Retried briefly and logged on
+    // final failure: a transient SQLite lock under parallel load
+    // must not silently drop the row.
     let pool = st.pool.clone();
     let insert = tokio::spawn(async move {
-        crate::db::query(
-            "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(now())
-        .bind(token_id)
-        .bind(&token_name)
-        .bind(&username)
-        .bind(&method)
-        .bind(&path)
-        .bind(status)
-        .bind(&ip)
-        .bind(duration_ms)
-        .bind(&ua)
-        .execute(&pool)
-        .await
+        let mut last_err = String::new();
+        for attempt in 0..5 {
+            match crate::db::query(
+                "insert into api_call_log(ts, token_id, token_name, username, method, path, status, ip, duration_ms, user_agent) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(now())
+            .bind(token_id)
+            .bind(&token_name)
+            .bind(&username)
+            .bind(&method)
+            .bind(&path)
+            .bind(status)
+            .bind(&ip)
+            .bind(duration_ms)
+            .bind(&ua)
+            .execute(&pool)
+            .await
+            {
+                Ok(_) => return,
+                Err(e) => last_err = e.to_string(),
+            }
+            if attempt < 4 {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        }
+        log::warn!("api_call_log insert failed after retries: {last_err}");
     });
     let _ = insert.await;
     resp
