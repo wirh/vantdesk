@@ -572,6 +572,15 @@ struct NotifyCfg {
     dingtalk_secret: String,
     feishu_url: String,
     feishu_secret: String,
+    wecom_url: String,
+    wecom_corp_id: String,
+    wecom_agent_id: String,
+    wecom_secret: String,
+    wecom_touser: String,
+    mp_app_id: String,
+    mp_secret: String,
+    mp_template_id: String,
+    mp_openid: String,
 }
 
 async fn load_notify_cfg(pool: &crate::db::DbPool) -> NotifyCfg {
@@ -585,6 +594,15 @@ async fn load_notify_cfg(pool: &crate::db::DbPool) -> NotifyCfg {
         dingtalk_secret: get_setting(pool, "notify_dingtalk_secret").await,
         feishu_url: get_setting(pool, "notify_feishu_url").await,
         feishu_secret: get_setting(pool, "notify_feishu_secret").await,
+        wecom_url: get_setting(pool, "notify_wecom_url").await,
+        wecom_corp_id: get_setting(pool, "notify_wecom_corp_id").await,
+        wecom_agent_id: get_setting(pool, "notify_wecom_agent_id").await,
+        wecom_secret: get_setting(pool, "notify_wecom_secret").await,
+        wecom_touser: get_setting(pool, "notify_wecom_touser").await,
+        mp_app_id: get_setting(pool, "notify_mp_app_id").await,
+        mp_secret: get_setting(pool, "notify_mp_secret").await,
+        mp_template_id: get_setting(pool, "notify_mp_template_id").await,
+        mp_openid: get_setting(pool, "notify_mp_openid").await,
     }
 }
 
@@ -665,7 +683,237 @@ fn notify_requests(
         }
         out.push(("feishu", url.to_string(), Some(payload), Vec::new()));
     }
+    let url = cfg.wecom_url.trim();
+    if !url.is_empty() {
+        out.push((
+            "wecom_bot",
+            url.to_string(),
+            Some(json!({ "msgtype": "text", "text": { "content": text } })),
+            Vec::new(),
+        ));
+    }
     out
+}
+
+
+/// True when a channel response body carries no error code.
+/// DingTalk/WeCom/MP use `errcode`, Feishu uses `code`; 0 = success.
+fn notify_body_ok(text: &str) -> bool {
+    if let Ok(v) = serde_json::from_str::<Value>(text) {
+        for k in ["errcode", "code"] {
+            if let Some(n) = v.get(k).and_then(|x| x.as_i64()) {
+                return n == 0;
+            }
+        }
+    }
+    true
+}
+
+fn notify_errcode(text: &str) -> i64 {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.get("errcode").and_then(|x| x.as_i64()))
+        .unwrap_or(0)
+}
+
+/// access_token cache for the token-based channels (WeCom app, MP
+/// template): key -> (token, expires_at_unix). Tokens live 7200 s;
+/// refreshed 5 minutes early, and dropped on token-invalid errors.
+fn notify_token_cache() -> &'static std::sync::Mutex<HashMap<String, (String, i64)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, (String, i64)>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+async fn notify_access_token(cache_key: &str, token_url: &str) -> Result<String, String> {
+    let now = chrono::Utc::now().timestamp();
+    if let Ok(cache) = notify_token_cache().lock() {
+        if let Some((tok, exp)) = cache.get(cache_key) {
+            if *exp > now + 300 {
+                return Ok(tok.clone());
+            }
+        }
+    }
+    let client = http_client(Some(std::time::Duration::from_secs(10)))?;
+    let resp = client
+        .get(token_url)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let text = resp.text().await.unwrap_or_default();
+    let v: Value = serde_json::from_str(&text).map_err(|_| format!("token 响应异常: {}", text.chars().take(200).collect::<String>()))?;
+    let tok = v
+        .get("access_token")
+        .and_then(|x| x.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if tok.is_empty() {
+        return Err(format!("获取 access_token 失败: {}", text.chars().take(200).collect::<String>()));
+    }
+    let ttl = v.get("expires_in").and_then(|x| x.as_i64()).unwrap_or(7200);
+    if let Ok(mut cache) = notify_token_cache().lock() {
+        cache.insert(cache_key.to_string(), (tok.clone(), now + ttl));
+    }
+    Ok(tok)
+}
+
+fn notify_token_drop(cache_key: &str) {
+    if let Ok(mut cache) = notify_token_cache().lock() {
+        cache.remove(cache_key);
+    }
+}
+
+async fn notify_post_json(url: &str, payload: &Value) -> Result<(bool, String, i64), String> {
+    let client = http_client(Some(std::time::Duration::from_secs(10)))?;
+    let resp = client
+        .post(url)
+        .json(payload)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    let ok = status.is_success() && notify_body_ok(&text);
+    Ok((
+        ok,
+        format!("HTTP {status} {}", text.chars().take(200).collect::<String>()),
+        notify_errcode(&text),
+    ))
+}
+
+/// Token-based enterprise channels: WeCom self-built app message and
+/// WeChat Official Account template message. API bases can be
+/// overridden by env (mock testing / private gateways).
+async fn notify_token_channels(
+    cfg: &NotifyCfg,
+    title: &str,
+    body: &str,
+) -> Vec<(String, bool, String)> {
+    let text = format!("{title}\n{body}");
+    let mut results = Vec::new();
+    // WeCom self-built app: corpid + agentid + secret + recipients.
+    let (corp, agent, secret) = (
+        cfg.wecom_corp_id.trim(),
+        cfg.wecom_agent_id.trim(),
+        cfg.wecom_secret.trim(),
+    );
+    if !corp.is_empty() && !agent.is_empty() && !secret.is_empty() {
+        let base = std::env::var("NOTIFY_WECOM_API_BASE")
+            .unwrap_or_else(|_| "https://qyapi.weixin.qq.com".to_string());
+        let base = base.trim_end_matches('/');
+        let cache_key = format!("wecom:{corp}:{agent}");
+        let token_url = format!(
+            "{base}/cgi-bin/gettoken?corpid={}&corpsecret={}",
+            percent_encode(corp),
+            percent_encode(secret)
+        );
+        let touser = {
+            let t = cfg.wecom_touser.trim();
+            if t.is_empty() { "@all" } else { t }
+        };
+        let payload = json!({
+            "touser": touser,
+            "msgtype": "text",
+            "agentid": agent.parse::<i64>().unwrap_or(0),
+            "text": { "content": text },
+            "safe": 0,
+        });
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match notify_access_token(&cache_key, &token_url).await {
+                Ok(tok) => {
+                    let url = format!("{base}/cgi-bin/message/send?access_token={}", percent_encode(&tok));
+                    match notify_post_json(&url, &payload).await {
+                        Ok((ok, detail, code)) => {
+                            // 40014/42001: token invalid/expired — refresh once.
+                            if !ok && (code == 40014 || code == 42001) && attempt == 1 {
+                                notify_token_drop(&cache_key);
+                                continue;
+                            }
+                            results.push(("wecom_app".to_string(), ok, detail));
+                        }
+                        Err(e) => results.push(("wecom_app".to_string(), false, e)),
+                    }
+                }
+                Err(e) => results.push(("wecom_app".to_string(), false, e)),
+            }
+            break;
+        }
+    }
+    // WeChat Official Account template message. The template should
+    // carry first/keyword1 fields; title maps to first, body to
+    // keyword1, send time to keyword2/remark when present.
+    let (appid, secret, template, openids) = (
+        cfg.mp_app_id.trim(),
+        cfg.mp_secret.trim(),
+        cfg.mp_template_id.trim(),
+        cfg.mp_openid.trim(),
+    );
+    if !appid.is_empty() && !secret.is_empty() && !template.is_empty() && !openids.is_empty() {
+        let base = std::env::var("NOTIFY_MP_API_BASE")
+            .unwrap_or_else(|_| "https://api.weixin.qq.com".to_string());
+        let base = base.trim_end_matches('/');
+        let cache_key = format!("mp:{appid}");
+        let token_url = format!(
+            "{base}/cgi-bin/token?grant_type=client_credential&appid={}&secret={}",
+            percent_encode(appid),
+            percent_encode(secret)
+        );
+        let when = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match notify_access_token(&cache_key, &token_url).await {
+                Ok(tok) => {
+                    let url = format!(
+                        "{base}/cgi-bin/message/template/send?access_token={}",
+                        percent_encode(&tok)
+                    );
+                    let mut all_ok = true;
+                    let mut details = Vec::new();
+                    let mut token_bad = false;
+                    for openid in openids.split(|c| c == ',' || c == ';' || c == '，') {
+                        let openid = openid.trim();
+                        if openid.is_empty() {
+                            continue;
+                        }
+                        let payload = json!({
+                            "touser": openid,
+                            "template_id": template,
+                            "data": {
+                                "first": { "value": title },
+                                "keyword1": { "value": body },
+                                "keyword2": { "value": when },
+                                "remark": { "value": when },
+                            },
+                        });
+                        match notify_post_json(&url, &payload).await {
+                            Ok((ok, detail, code)) => {
+                                if !ok && (code == 40014 || code == 42001) {
+                                    token_bad = true;
+                                }
+                                all_ok = all_ok && ok;
+                                details.push(detail);
+                            }
+                            Err(e) => {
+                                all_ok = false;
+                                details.push(e);
+                            }
+                        }
+                    }
+                    if token_bad && attempt == 1 {
+                        notify_token_drop(&cache_key);
+                        continue;
+                    }
+                    results.push(("mp_template".to_string(), all_ok, details.join("; ")));
+                }
+                Err(e) => results.push(("mp_template".to_string(), false, e)),
+            }
+            break;
+        }
+    }
+    results
 }
 
 async fn notify_send(cfg: &NotifyCfg, title: &str, body: &str) -> Vec<(String, bool, String)> {
@@ -688,10 +936,7 @@ async fn notify_send(cfg: &NotifyCfg, title: &str, body: &str) -> Vec<(String, b
             Ok(resp) => {
                 let status = resp.status();
                 let text = resp.text().await.unwrap_or_default();
-                let ok = status.is_success()
-                    && !text.contains("\"errcode\":3")
-                    && !text.contains("\"code\":19021")
-                    && !text.contains("\"code\":19022");
+                let ok = status.is_success() && notify_body_ok(&text);
                 results.push((
                     channel.to_string(),
                     ok,
@@ -701,6 +946,7 @@ async fn notify_send(cfg: &NotifyCfg, title: &str, body: &str) -> Vec<(String, b
             Err(e) => results.push((channel.to_string(), false, e.to_string())),
         }
     }
+    results.extend(notify_token_channels(cfg, title, body).await);
     results
 }
 
@@ -7518,6 +7764,15 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         settings.insert("notify_dingtalk_secret_set".into(), json!(!get_setting(&st.pool, "notify_dingtalk_secret").await.is_empty()));
         settings.insert("notify_feishu_url_set".into(), json!(!get_setting(&st.pool, "notify_feishu_url").await.is_empty()));
         settings.insert("notify_feishu_secret_set".into(), json!(!get_setting(&st.pool, "notify_feishu_secret").await.is_empty()));
+        settings.insert("notify_wecom_url_set".into(), json!(!get_setting(&st.pool, "notify_wecom_url").await.is_empty()));
+        settings.insert("notify_wecom_corp_id".into(), json!(get_setting(&st.pool, "notify_wecom_corp_id").await));
+        settings.insert("notify_wecom_agent_id".into(), json!(get_setting(&st.pool, "notify_wecom_agent_id").await));
+        settings.insert("notify_wecom_secret_set".into(), json!(!get_setting(&st.pool, "notify_wecom_secret").await.is_empty()));
+        settings.insert("notify_wecom_touser".into(), json!(get_setting(&st.pool, "notify_wecom_touser").await));
+        settings.insert("notify_mp_app_id".into(), json!(get_setting(&st.pool, "notify_mp_app_id").await));
+        settings.insert("notify_mp_secret_set".into(), json!(!get_setting(&st.pool, "notify_mp_secret").await.is_empty()));
+        settings.insert("notify_mp_template_id".into(), json!(get_setting(&st.pool, "notify_mp_template_id").await));
+        settings.insert("notify_mp_openid".into(), json!(get_setting(&st.pool, "notify_mp_openid").await));
     }
     jresp(StatusCode::OK, body)
 }
@@ -7723,12 +7978,20 @@ async fn settings_post(
             }
         }
     }
-    for key in ["notify_serverchan_key", "notify_dingtalk_url", "notify_dingtalk_secret", "notify_feishu_url", "notify_feishu_secret"] {
+    for key in ["notify_serverchan_key", "notify_dingtalk_url", "notify_dingtalk_secret", "notify_feishu_url", "notify_feishu_secret", "notify_wecom_url", "notify_wecom_secret", "notify_mp_secret"] {
         if let Some(val) = v.get(key).and_then(|x| x.as_str()) {
             if !val.trim().is_empty() {
                 if let Err(e) = set_setting(&st.pool, key, val.trim()).await {
                     return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
                 }
+            }
+        }
+    }
+    // Non-secret notify identifiers: stored as given (empty clears).
+    for key in ["notify_wecom_corp_id", "notify_wecom_agent_id", "notify_wecom_touser", "notify_mp_app_id", "notify_mp_template_id", "notify_mp_openid"] {
+        if let Some(val) = v.get(key).and_then(|x| x.as_str()) {
+            if let Err(e) = set_setting(&st.pool, key, val.trim()).await {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
             }
         }
     }
@@ -7768,6 +8031,15 @@ async fn notify_test(
     pick(&mut cfg.dingtalk_secret, "notify_dingtalk_secret");
     pick(&mut cfg.feishu_url, "notify_feishu_url");
     pick(&mut cfg.feishu_secret, "notify_feishu_secret");
+    pick(&mut cfg.wecom_url, "notify_wecom_url");
+    pick(&mut cfg.wecom_corp_id, "notify_wecom_corp_id");
+    pick(&mut cfg.wecom_agent_id, "notify_wecom_agent_id");
+    pick(&mut cfg.wecom_secret, "notify_wecom_secret");
+    pick(&mut cfg.wecom_touser, "notify_wecom_touser");
+    pick(&mut cfg.mp_app_id, "notify_mp_app_id");
+    pick(&mut cfg.mp_secret, "notify_mp_secret");
+    pick(&mut cfg.mp_template_id, "notify_mp_template_id");
+    pick(&mut cfg.mp_openid, "notify_mp_openid");
     let results = notify_send(&cfg, "VantDesk 测试推送", "推送配置正常。").await;
     if results.is_empty() {
         return err_resp(StatusCode::BAD_REQUEST, "未配置任何推送渠道");
@@ -12902,9 +13174,11 @@ mod tests {
             dingtalk_secret: "SECdt".into(),
             feishu_url: "https://open.feishu.cn/open-apis/bot/v2/hook/y".into(),
             feishu_secret: "fssecret".into(),
+            wecom_url: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=k".into(),
+            ..Default::default()
         };
         let reqs = notify_requests(&cfg, "标题", "正文", 1_700_000_000_000);
-        assert_eq!(reqs.len(), 3);
+        assert_eq!(reqs.len(), 4);
         assert_eq!(reqs[0].0, "serverchan");
         assert_eq!(reqs[0].1, "https://sctapi.ftqq.com/SCT123.send");
         assert_eq!(reqs[0].3[0].1, "标题");
@@ -12916,6 +13190,10 @@ mod tests {
         let fs = reqs[2].2.as_ref().expect("feishu json");
         assert_eq!(fs["timestamp"], "1700000000");
         assert!(!fs["sign"].as_str().unwrap_or_default().is_empty());
+        assert_eq!(reqs[3].0, "wecom_bot");
+        assert!(notify_body_ok("{\"errcode\":0,\"errmsg\":\"ok\"}"));
+        assert!(!notify_body_ok("{\"errcode\":60020,\"errmsg\":\"not allow to access from your ip\"}"));
+        assert!(!notify_body_ok("{\"code\":19021}"));
         // Empty config: no channels.
         assert!(notify_requests(&NotifyCfg::default(), "t", "b", 0).is_empty());
     }
