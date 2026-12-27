@@ -89,7 +89,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.6";
+const PRO_VERSION: &str = "1.0.7";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -489,8 +489,12 @@ async fn guard_locked(st: &ApiState, user: &str, ip: &str) -> i64 {
 async fn guard_fail(st: &ApiState, user: &str, ip: &str, kind: &str) {
     let ip = normalize_ip_str(ip);
     let cfg = current_lock_cfg(st).await;
+    let mut hits = Vec::new();
     if let Ok(mut g) = st.guard.lock() {
-        for hit in g.record_failure(user, &ip, now(), &cfg) {
+        hits = g.record_failure(user, &ip, now(), &cfg);
+    }
+    {
+        for hit in &hits {
             auth_log(
                 "lockout",
                 kind,
@@ -502,6 +506,15 @@ async fn guard_fail(st: &ApiState, user: &str, ip: &str, kind: &str) {
                     log_safe(&hit.key),
                     hit.level,
                     hit.secs
+                ),
+            );
+            notify_event(
+                st.pool.clone(),
+                "login",
+                "VantDesk 登录锁定".into(),
+                format!(
+                    "账号：{user}\n来源 IP：{ip}\n锁定范围：{}\n锁定时长：{} 秒",
+                    hit.scope, hit.secs
                 ),
             );
         }
@@ -530,6 +543,191 @@ async fn log_op(st: &ApiState, username: &str, ip: &str, action: &str, detail: &
     .bind(detail)
     .execute(&st.pool)
     .await;
+    if action == "login_ok" || action == "login_fail" {
+        let ok = action == "login_ok";
+        notify_event(
+            st.pool.clone(),
+            "login",
+            if ok { "VantDesk 登录成功".into() } else { "VantDesk 登录失败".into() },
+            format!("账号：{username}\n来源 IP：{ip}\n方式：{detail}"),
+        );
+    }
+}
+
+
+// ------------------------------ notify push ------------------------------
+// One-way notifications to ServerChan / DingTalk / Feishu webhooks
+// (v1.0.7). Default off; secrets live in settings and are never sent
+// back to the console (only *_set booleans). Sending is best-effort
+// and detached: a slow or dead webhook never blocks login/heartbeat.
+
+#[derive(Clone, Default)]
+struct NotifyCfg {
+    enabled: bool,
+    event_login: bool,
+    event_device: bool,
+    event_new_device: bool,
+    serverchan_key: String,
+    dingtalk_url: String,
+    dingtalk_secret: String,
+    feishu_url: String,
+    feishu_secret: String,
+}
+
+async fn load_notify_cfg(pool: &crate::db::DbPool) -> NotifyCfg {
+    NotifyCfg {
+        enabled: get_setting(pool, "notify_enabled").await == "1",
+        event_login: get_setting(pool, "notify_event_login").await != "0",
+        event_device: get_setting(pool, "notify_event_device").await != "0",
+        event_new_device: get_setting(pool, "notify_event_new_device").await != "0",
+        serverchan_key: get_setting(pool, "notify_serverchan_key").await,
+        dingtalk_url: get_setting(pool, "notify_dingtalk_url").await,
+        dingtalk_secret: get_setting(pool, "notify_dingtalk_secret").await,
+        feishu_url: get_setting(pool, "notify_feishu_url").await,
+        feishu_secret: get_setting(pool, "notify_feishu_secret").await,
+    }
+}
+
+fn hmac_sha256_b64(key: &[u8], msg: &[u8]) -> String {
+    match <Hmac<Sha256> as Mac>::new_from_slice(key) {
+        Ok(mut mac) => {
+            mac.update(msg);
+            base64::encode_config(mac.finalize().into_bytes(), base64::STANDARD)
+        }
+        Err(_) => String::new(),
+    }
+}
+
+/// (channel, url, json body or form fields) for every configured
+/// channel. `ts_ms` is injected for deterministic signing tests.
+fn notify_requests(
+    cfg: &NotifyCfg,
+    title: &str,
+    body: &str,
+    ts_ms: i64,
+) -> Vec<(&'static str, String, Option<Value>, Vec<(String, String)>)> {
+    let text = format!("{title}\n{body}");
+    let mut out = Vec::new();
+    let key = cfg.serverchan_key.trim();
+    if !key.is_empty() {
+        let url = if key.starts_with("http://") || key.starts_with("https://") {
+            key.to_string()
+        } else {
+            format!("https://sctapi.ftqq.com/{key}.send")
+        };
+        out.push((
+            "serverchan",
+            url,
+            None,
+            vec![
+                ("title".to_string(), title.to_string()),
+                ("desp".to_string(), body.to_string()),
+            ],
+        ));
+    }
+    let url = cfg.dingtalk_url.trim();
+    if !url.is_empty() {
+        let mut full = url.to_string();
+        let secret = cfg.dingtalk_secret.trim();
+        if !secret.is_empty() {
+            let sign = hmac_sha256_b64(
+                secret.as_bytes(),
+                format!("{ts_ms}\n{secret}").as_bytes(),
+            );
+            let sep = if full.contains('?') { "&" } else { "?" };
+            full = format!(
+                "{full}{sep}timestamp={ts_ms}&sign={}",
+                percent_encode(&sign)
+            );
+        }
+        out.push((
+            "dingtalk",
+            full,
+            Some(json!({ "msgtype": "text", "text": { "content": text } })),
+            Vec::new(),
+        ));
+    }
+    let url = cfg.feishu_url.trim();
+    if !url.is_empty() {
+        let mut payload = json!({
+            "msg_type": "text",
+            "content": { "text": text },
+        });
+        let secret = cfg.feishu_secret.trim();
+        if !secret.is_empty() {
+            let ts = ts_ms / 1000;
+            let sign = hmac_sha256_b64(
+                format!("{ts}\n{secret}").as_bytes(),
+                b"",
+            );
+            payload["timestamp"] = json!(ts.to_string());
+            payload["sign"] = json!(sign);
+        }
+        out.push(("feishu", url.to_string(), Some(payload), Vec::new()));
+    }
+    out
+}
+
+async fn notify_send(cfg: &NotifyCfg, title: &str, body: &str) -> Vec<(String, bool, String)> {
+    let ts_ms = chrono::Utc::now().timestamp_millis();
+    let mut results = Vec::new();
+    for (channel, url, json_body, form) in notify_requests(cfg, title, body, ts_ms) {
+        let client = match http_client(Some(std::time::Duration::from_secs(10))) {
+            Ok(c) => c,
+            Err(e) => {
+                results.push((channel.to_string(), false, e));
+                continue;
+            }
+        };
+        let req = client.post(&url);
+        let req = match &json_body {
+            Some(v) => req.json(v),
+            None => req.form(&form),
+        };
+        match req.send().await {
+            Ok(resp) => {
+                let status = resp.status();
+                let text = resp.text().await.unwrap_or_default();
+                let ok = status.is_success()
+                    && !text.contains("\"errcode\":3")
+                    && !text.contains("\"code\":19021")
+                    && !text.contains("\"code\":19022");
+                results.push((
+                    channel.to_string(),
+                    ok,
+                    format!("HTTP {status} {}", text.chars().take(200).collect::<String>()),
+                ));
+            }
+            Err(e) => results.push((channel.to_string(), false, e.to_string())),
+        }
+    }
+    results
+}
+
+/// Fire-and-forget event push; no-op when disabled or the event
+/// class is off. Detached so webhook latency never reaches callers.
+fn notify_event(pool: crate::db::DbPool, class: &str, title: String, body: String) {
+    let class = class.to_string();
+    tokio::spawn(async move {
+        let cfg = load_notify_cfg(&pool).await;
+        if !cfg.enabled {
+            return;
+        }
+        let on = match class.as_str() {
+            "login" => cfg.event_login,
+            "device" => cfg.event_device,
+            "new_device" => cfg.event_new_device,
+            _ => false,
+        };
+        if !on {
+            return;
+        }
+        for (channel, ok, detail) in notify_send(&cfg, &title, &body).await {
+            if !ok {
+                log::warn!("[notify] {channel} push failed: {detail}");
+            }
+        }
+    });
 }
 
 /// Delete op_log and device_presence rows older than the retention
@@ -1664,6 +1862,18 @@ async fn insert_presence(pool: &crate::db::DbPool, device_id: &str, username: &s
     .bind(ts)
     .execute(pool)
     .await;
+    if event == "online" || event == "offline" {
+        notify_event(
+            pool.clone(),
+            "device",
+            if event == "online" {
+                "VantDesk 设备上线".into()
+            } else {
+                "VantDesk 设备下线".into()
+            },
+            format!("设备 ID：{device_id}\n所属账号：{username}"),
+        );
+    }
 }
 
 /// Record an "online" event when a heartbeat shows a device coming
@@ -1775,7 +1985,16 @@ async fn heartbeat(
             Ok(Some(r)) => r.try_get::<i64, _>("last_seen").ok(),
             _ => None,
         };
+        let is_new_device = prev_last_seen.is_none();
         upsert_device(&st, &device_id, &uuid, username, "", "", "", &ver, "").await;
+        if is_new_device {
+            notify_event(
+                st.pool.clone(),
+                "new_device",
+                "VantDesk 新设备".into(),
+                format!("设备 ID：{device_id}"),
+            );
+        }
         // v43: record the live-connection list and reap sessions the
         // client no longer reports (issue #11).
         let conns = heartbeat_conns(&v);
@@ -7289,6 +7508,16 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
     // the json! recursion limit.
     if let Some(settings) = body.get_mut("settings").and_then(|v| v.as_object_mut()) {
         settings.insert("github_mirror_enabled".into(), json!(mirror_on));
+        // Notify secrets are never echoed; only *_set flags.
+        settings.insert("notify_enabled".into(), json!(get_setting(&st.pool, "notify_enabled").await == "1"));
+        settings.insert("notify_event_login".into(), json!(get_setting(&st.pool, "notify_event_login").await != "0"));
+        settings.insert("notify_event_device".into(), json!(get_setting(&st.pool, "notify_event_device").await != "0"));
+        settings.insert("notify_event_new_device".into(), json!(get_setting(&st.pool, "notify_event_new_device").await != "0"));
+        settings.insert("notify_serverchan_key_set".into(), json!(!get_setting(&st.pool, "notify_serverchan_key").await.is_empty()));
+        settings.insert("notify_dingtalk_url_set".into(), json!(!get_setting(&st.pool, "notify_dingtalk_url").await.is_empty()));
+        settings.insert("notify_dingtalk_secret_set".into(), json!(!get_setting(&st.pool, "notify_dingtalk_secret").await.is_empty()));
+        settings.insert("notify_feishu_url_set".into(), json!(!get_setting(&st.pool, "notify_feishu_url").await.is_empty()));
+        settings.insert("notify_feishu_secret_set".into(), json!(!get_setting(&st.pool, "notify_feishu_secret").await.is_empty()));
     }
     jresp(StatusCode::OK, body)
 }
@@ -7486,6 +7715,23 @@ async fn settings_post(
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
         }
     }
+    // Notify push: switches + secrets (empty secret keeps stored).
+    for key in ["notify_enabled", "notify_event_login", "notify_event_device", "notify_event_new_device"] {
+        if let Some(b) = v.get(key).and_then(|x| x.as_bool()) {
+            if let Err(e) = set_setting(&st.pool, key, if b { "1" } else { "0" }).await {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+        }
+    }
+    for key in ["notify_serverchan_key", "notify_dingtalk_url", "notify_dingtalk_secret", "notify_feishu_url", "notify_feishu_secret"] {
+        if let Some(val) = v.get(key).and_then(|x| x.as_str()) {
+            if !val.trim().is_empty() {
+                if let Err(e) = set_setting(&st.pool, key, val.trim()).await {
+                    return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+                }
+            }
+        }
+    }
     // Saved lock settings take effect immediately, not at TTL expiry.
     if let Ok(mut cache) = st.lock_cfg.lock() {
         *cache = None;
@@ -7493,6 +7739,45 @@ async fn settings_post(
     cleanup_op_log(&st).await;
     log_op(&st, &u.username, &addr.ip().to_string(), "settings_save", "").await;
     jresp(StatusCode::OK, json!({ "ok": true }))
+}
+
+/// Admin test push: uses form values when given, stored secrets
+/// otherwise, so the admin can verify before saving.
+async fn notify_test(
+    Extension(st): Extension<Arc<ApiState>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    if !u.is_admin {
+        return forbidden();
+    }
+    let v = parse_body(&body);
+    let mut cfg = load_notify_cfg(&st.pool).await;
+    let pick = |cfg_val: &mut String, key: &str| {
+        let val = sfield(&v, key);
+        if !val.trim().is_empty() {
+            *cfg_val = val.trim().to_string();
+        }
+    };
+    pick(&mut cfg.serverchan_key, "notify_serverchan_key");
+    pick(&mut cfg.dingtalk_url, "notify_dingtalk_url");
+    pick(&mut cfg.dingtalk_secret, "notify_dingtalk_secret");
+    pick(&mut cfg.feishu_url, "notify_feishu_url");
+    pick(&mut cfg.feishu_secret, "notify_feishu_secret");
+    let results = notify_send(&cfg, "VantDesk 测试推送", "推送配置正常。").await;
+    if results.is_empty() {
+        return err_resp(StatusCode::BAD_REQUEST, "未配置任何推送渠道");
+    }
+    let items: Vec<Value> = results
+        .iter()
+        .map(|(c, ok, d)| json!({ "channel": c, "ok": ok, "detail": d }))
+        .collect();
+    let all_ok = results.iter().all(|(_, ok, _)| *ok);
+    jresp(StatusCode::OK, json!({ "ok": all_ok, "results": items }))
 }
 
 // ------------------------------ log management ------------------------------
@@ -12230,6 +12515,7 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
             .route("/api/tokens/:id/calls", get(token_calls))
             .route("/api/admin/token-calls", get(admin_token_calls))
             .route("/api/admin/settings", get(settings_get).post(settings_post))
+            .route("/api/admin/notify/test", post(notify_test))
             .route("/api/admin/database", get(database_get))
             .route("/api/admin/database/test", post(database_test))
             .route("/api/admin/database/migrate", post(database_migrate))
@@ -12603,6 +12889,36 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notify_requests_three_channels_signed() {
+        let cfg = NotifyCfg {
+            enabled: true,
+            event_login: true,
+            event_device: true,
+            event_new_device: true,
+            serverchan_key: "SCT123".into(),
+            dingtalk_url: "https://oapi.dingtalk.com/robot/send?access_token=x".into(),
+            dingtalk_secret: "SECdt".into(),
+            feishu_url: "https://open.feishu.cn/open-apis/bot/v2/hook/y".into(),
+            feishu_secret: "fssecret".into(),
+        };
+        let reqs = notify_requests(&cfg, "标题", "正文", 1_700_000_000_000);
+        assert_eq!(reqs.len(), 3);
+        assert_eq!(reqs[0].0, "serverchan");
+        assert_eq!(reqs[0].1, "https://sctapi.ftqq.com/SCT123.send");
+        assert_eq!(reqs[0].3[0].1, "标题");
+        assert!(reqs[1].1.contains("timestamp=1700000000000&sign="));
+        assert_eq!(
+            reqs[1].2.as_ref().map(|v| v["msgtype"].as_str()),
+            Some(Some("text"))
+        );
+        let fs = reqs[2].2.as_ref().expect("feishu json");
+        assert_eq!(fs["timestamp"], "1700000000");
+        assert!(!fs["sign"].as_str().unwrap_or_default().is_empty());
+        // Empty config: no channels.
+        assert!(notify_requests(&NotifyCfg::default(), "t", "b", 0).is_empty());
+    }
 
     #[test]
     fn overview_stats_windows_and_open_session() {
@@ -13252,7 +13568,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 6, 1));
+        assert_eq!(current_pro_version(), (1, 0, 7, 1));
     }
 
     #[test]

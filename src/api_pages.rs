@@ -466,6 +466,7 @@ const I18N={zh:{
 'auth.login_page_title':'登录 - VantDesk 服务控制台','auth.register_page_title':'注册 - VantDesk 服务控制台',
 'auth.oidc_title':'登录 RustDesk','auth.oidc_desc':'使用你的账号登录，登录后请返回 RustDesk 客户端。','auth.oidc_device':'设备',
 'auth.sso_btn':'使用 SSO 登录','usr.source':'来源','usr.src_local':'本地','usr.src_oidc':'OIDC','usr.src_ldap':'LDAP',
+'ntf.title':'消息推送','ntf.enabled':'启用推送','ntf.ev_login':'登录成败与锁定','ntf.ev_device':'设备上线/下线','ntf.ev_new':'新设备','ntf.serverchan':'Server酱 SendKey','ntf.dingtalk_url':'钉钉机器人 Webhook','ntf.dingtalk_secret':'钉钉加签密钥（可空）','ntf.feishu_url':'飞书机器人 Webhook','ntf.feishu_secret':'飞书签名密钥（可空）','ntf.test':'测试发送','ntf.testing':'发送中…','ntf.test_ok':'测试推送已发送','ntf.test_fail':'测试推送失败：',
 'sso.title':'SSO 登录','sso.oidc':'OIDC','sso.ldap':'LDAP / AD','sso.enabled':'启用','sso.auto_create':'首次登录自动建号',
 'sso.issuer':'Issuer 地址','sso.client_id':'Client ID','sso.client_secret':'Client Secret','sso.secret_set':'已设置，留空不改',
 'sso.scopes':'Scopes','sso.username_claim':'用户名字段','sso.admin_claim':'管理员组字段','sso.admin_value':'管理员组值',
@@ -697,6 +698,7 @@ const I18N={zh:{
 'auth.login_page_title':'Sign in - VantDesk Server Console','auth.register_page_title':'Register - VantDesk Server Console',
 'auth.oidc_title':'Sign in to RustDesk','auth.oidc_desc':'Sign in with your account, then return to the RustDesk client.','auth.oidc_device':'Device',
 'auth.sso_btn':'Sign in with SSO','usr.source':'Source','usr.src_local':'Local','usr.src_oidc':'OIDC','usr.src_ldap':'LDAP',
+'ntf.title':'Notifications','ntf.enabled':'Enable notifications','ntf.ev_login':'Login success/failure and lockout','ntf.ev_device':'Device online/offline','ntf.ev_new':'New device','ntf.serverchan':'ServerChan SendKey','ntf.dingtalk_url':'DingTalk bot webhook','ntf.dingtalk_secret':'DingTalk signing secret (optional)','ntf.feishu_url':'Feishu bot webhook','ntf.feishu_secret':'Feishu signing secret (optional)','ntf.test':'Send Test','ntf.testing':'Sending…','ntf.test_ok':'Test notification sent','ntf.test_fail':'Test notification failed: ',
 'sso.title':'SSO sign-in','sso.oidc':'OIDC','sso.ldap':'LDAP / AD','sso.enabled':'Enabled','sso.auto_create':'Auto-create account on first sign-in',
 'sso.issuer':'Issuer URL','sso.client_id':'Client ID','sso.client_secret':'Client secret','sso.secret_set':'Set; leave blank to keep',
 'sso.scopes':'Scopes','sso.username_claim':'Username claim','sso.admin_claim':'Admin group claim','sso.admin_value':'Admin group value',
@@ -2679,7 +2681,7 @@ var qrcode = function() {
 <button data-s="settings" class="adminonly" title="服务器设置" data-i18n-title="nav.settings"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M11.8 4.2l-1.4 1.4M5.6 10.4l-1.4 1.4"/></svg></span><span class="nav-label" data-i18n="nav.settings">服务器设置</span></button>
 <button data-s="tokens" title="API key" data-i18n-title="nav.tokens"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="8" r="3"/><path d="M8.5 8H14M11.5 8v2.5M14 8v1.8"/></svg></span><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.6</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.7</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2969,6 +2971,17 @@ var qrcode = function() {
 <div class="field-row set-row"><label for="set-ldap-gattr" data-i18n="sso.group_attr">组字段</label><input class="mono" id="set-ldap-gattr" placeholder="memberOf"></div>
 <div class="field-row set-row"><label for="set-ldap-adming" data-i18n="sso.admin_group">管理员组 DN</label><input class="mono" id="set-ldap-adming" placeholder="cn=vantdesk-admins,ou=groups,dc=example,dc=com"></div>
 <div class="field-row set-row"><label for="set-ldap-gmap" data-i18n="sso.group_map">AD 组映射（一行一条：组DN = 用户组名）</label><textarea class="mono" id="set-ldap-gmap" rows="3" placeholder="cn=ops,ou=groups,dc=example,dc=com = 运维"></textarea></div>
+<h2 style="margin-top:20px" data-i18n="ntf.title">消息推送</h2>
+<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-ntf-en"> <span data-i18n="ntf.enabled">启用推送</span></label>
+<label class="switch-row"><input type="checkbox" id="set-ntf-login"> <span data-i18n="ntf.ev_login">登录成败与锁定</span></label>
+<label class="switch-row"><input type="checkbox" id="set-ntf-device"> <span data-i18n="ntf.ev_device">设备上线/下线</span></label>
+<label class="switch-row"><input type="checkbox" id="set-ntf-new"> <span data-i18n="ntf.ev_new">新设备</span></label></div>
+<div class="field-row set-row"><label for="set-ntf-sc" data-i18n="ntf.serverchan">Server酱 SendKey</label><input class="mono" id="set-ntf-sc" type="password" autocomplete="new-password"></div>
+<div class="field-row set-row"><label for="set-ntf-dt" data-i18n="ntf.dingtalk_url">钉钉机器人 Webhook</label><input class="mono" id="set-ntf-dt" type="password" autocomplete="new-password" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…"></div>
+<div class="field-row set-row"><label for="set-ntf-dts" data-i18n="ntf.dingtalk_secret">钉钉加签密钥（可空）</label><input class="mono" id="set-ntf-dts" type="password" autocomplete="new-password"></div>
+<div class="field-row set-row"><label for="set-ntf-fs" data-i18n="ntf.feishu_url">飞书机器人 Webhook</label><input class="mono" id="set-ntf-fs" type="password" autocomplete="new-password" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…"></div>
+<div class="field-row set-row"><label for="set-ntf-fss" data-i18n="ntf.feishu_secret">飞书签名密钥（可空）</label><input class="mono" id="set-ntf-fss" type="password" autocomplete="new-password"></div>
+<p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="ntf-test" data-i18n="ntf.test">测试发送</button></p>
 <p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="lock-view" data-i18n="lset.view_locked">查看被锁定 IP</button></p></div>
 <div class="card"><h2 data-i18n="set.ports_title">监听端口</h2>
 <p class="ports-badges" id="ports-line" data-i18n="set.ports_loading">读取中…</p></div>
@@ -4425,6 +4438,9 @@ async function loadSettings(){
   $('set-ldap-base').value=S.ldap_base_dn||''; $('set-ldap-filter').value=S.ldap_filter||'';
   $('set-ldap-uattr').value=S.ldap_username_attr||''; $('set-ldap-gattr').value=S.ldap_group_attr||'';
   $('set-ldap-adming').value=S.ldap_admin_group||''; $('set-ldap-gmap').value=S.ldap_group_map||'';
+  $('set-ntf-en').checked=!!S.notify_enabled; $('set-ntf-login').checked=S.notify_event_login!==false;
+  $('set-ntf-device').checked=S.notify_event_device!==false; $('set-ntf-new').checked=S.notify_event_new_device!==false;
+  for(const [id,set] of [['set-ntf-sc',S.notify_serverchan_key_set],['set-ntf-dt',S.notify_dingtalk_url_set],['set-ntf-dts',S.notify_dingtalk_secret_set],['set-ntf-fs',S.notify_feishu_url_set],['set-ntf-fss',S.notify_feishu_secret_set]]){$(id).value='';$(id).placeholder=set?t('sso.secret_set'):$(id).placeholder;}
   clearSettingsDirty();
   if(j.ports){const badge=(k,v)=>'<span class="port-badge">'+esc(t(k))+' <b class="mono">'+esc(String(v))+'</b></span>';
     let pl=badge('set.port_id',j.ports.rendezvous)+badge('set.port_nat',j.ports.nat_test)+badge('set.port_ws',j.ports.ws_rendezvous)+badge('set.port_relay',j.ports.relay)+badge('set.port_ws',j.ports.ws_relay)+badge('set.port_api',j.ports.api);
@@ -4441,12 +4457,22 @@ async function saveSettings(){
   $('set-ok').textContent=''; $('set-err').textContent='';
   try{
     const numOrUndef=(id)=>{const v=$(id).value.trim();if(v==='')return undefined;const n=parseInt(v,10);return isNaN(n)?undefined:n;};
-    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value})});
+    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value})});
     if(j.ok){$('set-ok').textContent=t('set.saved');clearSettingsDirty();loadSettings();}else{$('set-err').textContent=j.error||t('app.failed');loadSettings();}
   }catch(e){ if(e.message!=='unauth')$('set-err').textContent=t('app.network_err'); }
   btnTop.disabled=false;
 }
 
+document.addEventListener('click',async e=>{
+  if(!e.target||e.target.id!=='ntf-test')return;
+  const btn=e.target; btn.disabled=true; const old=btn.textContent; btn.textContent=t('ntf.testing');
+  try{
+    const j=await api('/api/admin/notify/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value})});
+    if(j.ok){$('set-ok').textContent=t('ntf.test_ok');$('set-err').textContent='';}
+    else{$('set-err').textContent=t('ntf.test_fail')+((j.results||[]).map(r=>r.channel+': '+r.detail).join('; ')||j.error||'');}
+  }catch(err){ if(err.message!=='unauth')$('set-err').textContent=t('app.network_err'); }
+  btn.disabled=false; btn.textContent=old;
+});
 async function loadDatabase(){
   let j; try{ j=await api('/api/admin/database'); }catch(e){ return; }
   if(!j.ok)return;
