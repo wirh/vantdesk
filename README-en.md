@@ -31,7 +31,7 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 - **Heartbeat strategy push**: optionally pushes "allow remote config modification" to clients
 - **Require-login switch**: when on, clients that have not logged in cannot establish connections; server-side validation errors deny by default, and tokens of disabled accounts stop working
 - **SSO sign-in**: OIDC (Keycloak, Authentik, Microsoft Entra ID, etc.) and LDAP/AD domain accounts for both the console and the client; auto-provisioning on first sign-in, admin-group and AD-group mapping synced to user groups; off by default, existing sign-in unaffected
-- **PostgreSQL support**: SQLite by default with zero configuration; one-click migration to PostgreSQL from Server Settings (account and device data together, automatic rollback on failure, original SQLite files kept for switching back), or set `DATABASE_URL` directly
+- **PostgreSQL support**: SQLite by default with zero configuration; one-click migration to PostgreSQL from Server Configuration (account and device data together, automatic rollback on failure, original SQLite files kept for switching back), or set `DATABASE_URL` directly
 
 ![Database](docs/images/console-database-en.png)
 - **Device groups and authorization policy**: group devices and grant access to users or user groups per connection type (remote control, file transfer, port forwarding, terminal, camera), enforced server-side; open mode by default leaves existing connections unaffected, with an optional strict mode
@@ -40,11 +40,14 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 - **Main-deployment relay key validation**: the main deployment's hbbr runs with `-k -`, so clients with a mismatched key are refused on relay
 - **KX encryption on the 21116 control channel**: secure_tcp KX v0 encrypts login traffic; old clients can still connect in plaintext
 - **Online one-click update**: check GitHub Releases from the console, read the full changelog, download and stage, auto-replace on restart (hbbs and hbbr are replaced together); opt in to preview releases with the "check for preview versions" checkbox
-- **Template download**: hbbs has a built-in downloader that fetches the latest official client as the generation template; a global "Mirror acceleration" switch in Server Settings (off: direct download only; on: download via acceleration mirrors with slow-source failover) is shared by template download and one-click update
+- **Template download**: hbbs has a built-in downloader that fetches the latest official client as the generation template; a global "Mirror acceleration" switch in Server Configuration (off: direct download only; on: download via acceleration mirrors with slow-source failover) is shared by template download and one-click update
 - **Other-platform download links**: official macOS / Linux / Android / iOS download links, plus a mirror-acceleration checkbox
 - **Device remarks**: editable remarks in the device list (admins edit any device, users their own), stored separately so heartbeats never overwrite them; notifications carry the remark (hostname when no remark is set)
-- **Reverse-proxy source IP**: a "Trust reverse-proxy forwarding headers" switch in Server Settings (off by default); enable it when the console is reached through a WAF / reverse proxy so logs, notifications, and lockout use the real source IP from X-Forwarded-For
-- **Notifications**: one-way ServerChan / DingTalk / Feishu / WeCom (group bot and self-built app) / WeChat Official Account template-message push for login success/failure and lockout, device online/offline, and new-device events; switch in Server Settings, off by default, with test send
+- **Reverse-proxy source IP**: a "Trust reverse-proxy forwarding headers" switch in Server Configuration (off by default); enable it when the console is reached through a WAF / reverse proxy so logs, notifications, and lockout use the real source IP from X-Forwarded-For
+- **Notifications**: one-way ServerChan / DingTalk / Feishu / WeCom (group bot and self-built app) / WeChat Official Account template-message push for login success/failure and lockout, device online/offline, and new-device events; master switch in Server Configuration, off by default, with test send; each of the six apps has its own switch and disabled apps are not sent to
+
+![Notifications](docs/images/console-push-en.png)
+- **Console navigation**: Overview, Server Configuration (Basic / Database / Security / Notifications / Generate Client / API keys), User Management (User Groups / Permissions / User List), Device Management (Device Groups / Device List / Relay Nodes), Audit Management (Audit Records / Log Management), each sub-item on its own page
 - **Console experience**: Chinese/English switch (Chinese by default; the choice is remembered); light / dark / follow-system themes; user avatars (a preset is assigned randomly once and stored, replaceable or uploadable); a global search in the top bar; a responsive layout (the sidebar collapses to an icon rail on narrow screens and to a drawer on phones); the current section is written to the address bar hash, so a refresh keeps your place
 - **Windows service support**: `winservice/` provides the rdsvc.exe service host and management scripts to register hbbs / hbbr as auto-start Windows services
 - **Docker deployment**: s6 and classic images (published to Docker Hub and GHCR), with docker-compose and Kubernetes examples included
@@ -84,9 +87,9 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 
 ![Generate client](docs/images/console-generate-en.png)
 
-**Server settings** (public address, API address override, template mirror, open registration switch, allow-remote-config-modification push, currently effective ports)
+**Server configuration** (public address, API address override, template mirror, open registration switch, allow-remote-config-modification push, currently effective ports)
 
-![Server settings](docs/images/console-settings-en.png)
+![Server configuration](docs/images/console-settings-en.png)
 
 **Device log** (the Device Log view of the Log Management page: each device's online and offline events, with offline inferred from the last heartbeat)
 

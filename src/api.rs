@@ -92,7 +92,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.8";
+const PRO_VERSION: &str = "1.0.9";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -570,6 +570,12 @@ struct NotifyCfg {
     event_login: bool,
     event_device: bool,
     event_new_device: bool,
+    serverchan_enabled: bool,
+    dingtalk_enabled: bool,
+    feishu_enabled: bool,
+    wecom_bot_enabled: bool,
+    wecom_app_enabled: bool,
+    mp_enabled: bool,
     serverchan_key: String,
     dingtalk_url: String,
     dingtalk_secret: String,
@@ -592,6 +598,12 @@ async fn load_notify_cfg(pool: &crate::db::DbPool) -> NotifyCfg {
         event_login: get_setting(pool, "notify_event_login").await != "0",
         event_device: get_setting(pool, "notify_event_device").await != "0",
         event_new_device: get_setting(pool, "notify_event_new_device").await != "0",
+        serverchan_enabled: get_setting(pool, "notify_serverchan_enabled").await != "0",
+        dingtalk_enabled: get_setting(pool, "notify_dingtalk_enabled").await != "0",
+        feishu_enabled: get_setting(pool, "notify_feishu_enabled").await != "0",
+        wecom_bot_enabled: get_setting(pool, "notify_wecom_bot_enabled").await != "0",
+        wecom_app_enabled: get_setting(pool, "notify_wecom_app_enabled").await != "0",
+        mp_enabled: get_setting(pool, "notify_mp_enabled").await != "0",
         serverchan_key: get_setting(pool, "notify_serverchan_key").await,
         dingtalk_url: get_setting(pool, "notify_dingtalk_url").await,
         dingtalk_secret: get_setting(pool, "notify_dingtalk_secret").await,
@@ -630,7 +642,7 @@ fn notify_requests(
     let text = format!("{title}\n{body}");
     let mut out = Vec::new();
     let key = cfg.serverchan_key.trim();
-    if !key.is_empty() {
+    if cfg.serverchan_enabled && !key.is_empty() {
         let url = if key.starts_with("http://") || key.starts_with("https://") {
             key.to_string()
         } else {
@@ -647,7 +659,7 @@ fn notify_requests(
         ));
     }
     let url = cfg.dingtalk_url.trim();
-    if !url.is_empty() {
+    if cfg.dingtalk_enabled && !url.is_empty() {
         let mut full = url.to_string();
         let secret = cfg.dingtalk_secret.trim();
         if !secret.is_empty() {
@@ -669,7 +681,7 @@ fn notify_requests(
         ));
     }
     let url = cfg.feishu_url.trim();
-    if !url.is_empty() {
+    if cfg.feishu_enabled && !url.is_empty() {
         let mut payload = json!({
             "msg_type": "text",
             "content": { "text": text },
@@ -687,7 +699,7 @@ fn notify_requests(
         out.push(("feishu", url.to_string(), Some(payload), Vec::new()));
     }
     let url = cfg.wecom_url.trim();
-    if !url.is_empty() {
+    if cfg.wecom_bot_enabled && !url.is_empty() {
         out.push((
             "wecom_bot",
             url.to_string(),
@@ -800,7 +812,7 @@ async fn notify_token_channels(
         cfg.wecom_agent_id.trim(),
         cfg.wecom_secret.trim(),
     );
-    if !corp.is_empty() && !agent.is_empty() && !secret.is_empty() {
+    if cfg.wecom_app_enabled && !corp.is_empty() && !agent.is_empty() && !secret.is_empty() {
         let base = std::env::var("NOTIFY_WECOM_API_BASE")
             .unwrap_or_else(|_| "https://qyapi.weixin.qq.com".to_string());
         let base = base.trim_end_matches('/');
@@ -853,7 +865,7 @@ async fn notify_token_channels(
         cfg.mp_template_id.trim(),
         cfg.mp_openid.trim(),
     );
-    if !appid.is_empty() && !secret.is_empty() && !template.is_empty() && !openids.is_empty() {
+    if cfg.mp_enabled && !appid.is_empty() && !secret.is_empty() && !template.is_empty() && !openids.is_empty() {
         let base = std::env::var("NOTIFY_MP_API_BASE")
             .unwrap_or_else(|_| "https://api.weixin.qq.com".to_string());
         let base = base.trim_end_matches('/');
@@ -7933,6 +7945,10 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         settings.insert("notify_event_login".into(), json!(get_setting(&st.pool, "notify_event_login").await != "0"));
         settings.insert("notify_event_device".into(), json!(get_setting(&st.pool, "notify_event_device").await != "0"));
         settings.insert("notify_event_new_device".into(), json!(get_setting(&st.pool, "notify_event_new_device").await != "0"));
+        for key in ["notify_serverchan_enabled", "notify_dingtalk_enabled", "notify_feishu_enabled", "notify_wecom_bot_enabled", "notify_wecom_app_enabled", "notify_mp_enabled"] {
+            let v = get_setting(&st.pool, key).await;
+            settings.insert(key.into(), if v.is_empty() { json!(null) } else { json!(v != "0") });
+        }
         settings.insert("notify_serverchan_key_set".into(), json!(!get_setting(&st.pool, "notify_serverchan_key").await.is_empty()));
         settings.insert("notify_dingtalk_url_set".into(), json!(!get_setting(&st.pool, "notify_dingtalk_url").await.is_empty()));
         settings.insert("notify_dingtalk_secret_set".into(), json!(!get_setting(&st.pool, "notify_dingtalk_secret").await.is_empty()));
@@ -8145,7 +8161,7 @@ async fn settings_post(
         }
     }
     // Notify push: switches + secrets (empty secret keeps stored).
-    for key in ["notify_enabled", "notify_event_login", "notify_event_device", "notify_event_new_device"] {
+    for key in ["notify_enabled", "notify_event_login", "notify_event_device", "notify_event_new_device", "notify_serverchan_enabled", "notify_dingtalk_enabled", "notify_feishu_enabled", "notify_wecom_bot_enabled", "notify_wecom_app_enabled", "notify_mp_enabled"] {
         if let Some(b) = v.get(key).and_then(|x| x.as_bool()) {
             if let Err(e) = set_setting(&st.pool, key, if b { "1" } else { "0" }).await {
                 return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
@@ -8208,6 +8224,18 @@ async fn notify_test(
             *cfg_val = val.trim().to_string();
         }
     };
+    for (slot, key) in [
+        (&mut cfg.serverchan_enabled, "notify_serverchan_enabled"),
+        (&mut cfg.dingtalk_enabled, "notify_dingtalk_enabled"),
+        (&mut cfg.feishu_enabled, "notify_feishu_enabled"),
+        (&mut cfg.wecom_bot_enabled, "notify_wecom_bot_enabled"),
+        (&mut cfg.wecom_app_enabled, "notify_wecom_app_enabled"),
+        (&mut cfg.mp_enabled, "notify_mp_enabled"),
+    ] {
+        if let Some(v) = v.get(key).and_then(|x| x.as_bool()) {
+            *slot = v;
+        }
+    }
     pick(&mut cfg.serverchan_key, "notify_serverchan_key");
     pick(&mut cfg.dingtalk_url, "notify_dingtalk_url");
     pick(&mut cfg.dingtalk_secret, "notify_dingtalk_secret");
@@ -13354,6 +13382,10 @@ mod tests {
             event_login: true,
             event_device: true,
             event_new_device: true,
+            serverchan_enabled: true,
+            dingtalk_enabled: true,
+            feishu_enabled: true,
+            wecom_bot_enabled: true,
             serverchan_key: "SCT123".into(),
             dingtalk_url: "https://oapi.dingtalk.com/robot/send?access_token=x".into(),
             dingtalk_secret: "SECdt".into(),
@@ -13379,6 +13411,12 @@ mod tests {
         assert!(notify_body_ok("{\"errcode\":0,\"errmsg\":\"ok\"}"));
         assert!(!notify_body_ok("{\"errcode\":60020,\"errmsg\":\"not allow to access from your ip\"}"));
         assert!(!notify_body_ok("{\"code\":19021}"));
+        // Per-app switch off: that channel is skipped.
+        let mut off = cfg.clone();
+        off.dingtalk_enabled = false;
+        let reqs = notify_requests(&off, "标题", "正文", 0);
+        assert_eq!(reqs.len(), 3);
+        assert!(reqs.iter().all(|r| r.0 != "dingtalk"));
         // Empty config: no channels.
         assert!(notify_requests(&NotifyCfg::default(), "t", "b", 0).is_empty());
     }
@@ -14031,7 +14069,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 8, 1));
+        assert_eq!(current_pro_version(), (1, 0, 9, 1));
     }
 
     #[test]

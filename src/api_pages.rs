@@ -255,6 +255,18 @@ button.langbtn.active{background:var(--accent-soft);border-color:transparent;col
 .sidebar nav button.active{background:var(--accent-soft);border-color:transparent;color:var(--accent-text)}
 .sidebar nav button.active:hover{background:var(--accent-soft)}
 .nav-ic{flex-shrink:0;width:16px;height:16px}
+.nav-parent .nav-caret{margin-inline-start:auto;transition:transform .15s}
+.nav-parent.open .nav-caret{transform:rotate(90deg)}
+.nav-sub{display:none;flex-direction:column;gap:2px}
+.nav-sub.open{display:flex}
+.sidebar nav button.nav-subitem{padding-inline-start:36px;min-height:32px;font-size:13.5px}
+.sidebar.collapsed .nav-sub,.sidebar.collapsed .nav-caret{display:none}
+.ntf-app-head{display:flex;align-items:center;gap:10px}
+.ntf-app-head h2{margin:0;flex:1}
+.ntf-app-body{margin-top:12px}
+.ntf-app.off .ntf-app-body{display:none}
+.ntf-app.master-off .ntf-app-switch{opacity:.45}
+
 .nav-ic svg{width:16px;height:16px;display:block}
 .nav-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sb-collapse{margin:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px;padding:8px;min-height:36px;cursor:pointer;color:var(--text)}
@@ -488,21 +500,23 @@ const I18N={zh:{
 'link.relayed':'{n} 台设备最近经中继连接，其余为直连或未连接。','link.all_relayed':'多数设备经中继连接，检查打洞与端口转发可降低延迟。','link.k_relays':'中继节点','link.k_rotation':'轮询列表','link.k_devices':'设备在线','link.k_relayed':'经中继连接','link.k_warn':'注意','link.online_n':'在线 {o} / {t}','link.entries':'{n} 条','link.devices_n':'{n} 台',
 'relay.ai_prompt':'复制 AI 部署提示词','relay.ai_text':'帮我在这台机器上部署 RustDesk 中继节点：1) 下载并解压中继节点包（含 relay-agent 与 hbbr）；2) 在解压目录执行：{cmd}；3) 确认防火墙放行 TCP 21117 与 21119；4) 注册成功后告诉我节点名称，我在控制台把它加入轮询。注册链接只能用一次，不要转发。',
 'log.act.mfa_enable':'开启 MFA','log.act.mfa_disable':'关闭 MFA','log.act.mfa_recovery':'重新生成恢复码','log.act.mfa_reset':'重置 MFA',
-'nav.overview':'概览','nav.devices':'设备','nav.audit':'审计日志','nav.users':'用户管理','nav.tokens':'API key',
-'nav.genclient':'生成客户端','nav.settings':'服务器设置','nav.profile':'个人设置',
-'nav.g_devices':'设备与审计','nav.g_manage':'管理与工具','nav.collapse':'收起侧边栏',
+'nav.overview':'概览','nav.devices':'设备列表','nav.audit':'审计记录','nav.users':'用户列表','nav.tokens':'API key',
+'nav.genclient':'生成客户端','nav.settings':'服务器配置','nav.profile':'个人配置',
+'nav.collapse':'收起侧边栏',
 'nav.expand':'展开侧边栏','nav.label':'主导航',
 'nav.relays':'中继节点','nav.logs':'日志管理',
-'nav.groups':'设备分组',
+'nav.groups':'设备分组','nav.cfg-basic':'基本配置','nav.cfg-db':'数据库配置','nav.cfg-security':'安全配置','nav.cfg-push':'消息推送',
+'nav.usermgmt':'用户管理','nav.ugroups':'用户组','nav.perms':'权限管理','nav.devmgmt':'设备管理','nav.auditmgmt':'审计管理',
+'ntf.not_enabled':'消息推送未启用','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
 'grp.title':'设备分组','grp.strict':'严格模式（所有设备仅归属人、管理员与被授权者可连接）',
-'grp.dg_title':'设备组','grp.ug_title':'用户组','grp.grant_title':'授权',
+'grp.dg_title':'设备组','grp.ug_title':'用户组','grp.grant_title':'权限管理',
 'grp.name':'名称','grp.note':'备注','grp.devices':'设备数','grp.grants':'授权数','grp.members':'成员',
 'grp.new_dg':'新建设备组','grp.new_ug':'新建用户组','grp.rename':'改名','grp.empty':'暂无',
 'grp.del_dg_confirm':'删除设备组「{n}」？组内设备变为未分组，相关授权一并删除。删除不可恢复。',
 'grp.del_ug_confirm':'删除用户组「{n}」？成员关系与相关授权一并删除。删除不可恢复。',
 'grp.subject':'授权对象','grp.subject_user':'用户','grp.subject_ug':'用户组','grp.to_group':'设备组',
 'grp.perms':'允许的连接','grp.perm_control':'远程控制','grp.perm_file':'文件传输','grp.perm_port':'端口转发','grp.perm_terminal':'终端','grp.perm_camera':'摄像头',
-'grp.add_grant':'添加授权','grp.del_grant_confirm':'删除这条授权？删除不可恢复。',
+'grp.add_grant':'调整权限','grp.del_grant_confirm':'删除这条授权？删除不可恢复。',
 'grp.add_member':'添加成员','grp.pick_user':'选择用户','grp.pick_subject':'选择对象','grp.pick_group':'选择设备组',
 'grp.need_perm':'至少勾选一种连接','grp.saved':'已保存',
 'dev.group':'分组','dev.ungrouped':'未分组','dev.group_all':'全部分组','dev.move_to':'移至','dev.move':'移动','dev.selected':'已选 {n} 台',
@@ -516,9 +530,9 @@ const I18N={zh:{
 'theme.light':'浅色','theme.dark':'深色','theme.system':'跟随系统',
 'av.title':'修改头像','av.upload':'上传图片','av.bad_image':'图片读取失败',
 'log.op_title':'操作日志','log.presence_title':'设备日志','log.presence_ph':'设备 ID / 用户名','log.event':'事件','log.user_ph':'账号','log.all_actions':'全部动作','log.clear':'清空','log.clear_confirm':'清空全部操作日志？删除不可恢复。','log.empty':'暂无记录','log.time':'时间','log.ip':'来源 IP','log.action':'动作','log.detail':'详情','log.srv_title':'服务端日志','log.srv_pick':'选择要查看的日志文件',
-'log.act.login_ok':'登录成功','log.act.login_fail':'登录失败','log.act.logout':'退出','log.act.change_password':'修改密码','log.act.reset_password':'重置密码','log.act.create_user':'新建用户','log.act.delete_user':'删除用户','log.act.settings_save':'修改设置','log.act.gen_client':'生成客户端','log.act.delete_gen_client':'删除生成记录','log.act.delete_token':'删除 API key','log.act.delete_relay':'删除中继节点','log.act.unlock':'解除锁定','log.act.oplog_clear':'清空操作日志','log.act.device_bind':'绑定设备','log.act.device_unbind':'解绑设备',
+'log.act.login_ok':'登录成功','log.act.login_fail':'登录失败','log.act.logout':'退出','log.act.change_password':'修改密码','log.act.reset_password':'重置密码','log.act.create_user':'新建用户','log.act.delete_user':'删除用户','log.act.settings_save':'修改配置','log.act.gen_client':'生成客户端','log.act.delete_gen_client':'删除生成记录','log.act.delete_token':'删除 API key','log.act.delete_relay':'删除中继节点','log.act.unlock':'解除锁定','log.act.oplog_clear':'清空操作日志','log.act.device_bind':'绑定设备','log.act.device_unbind':'解绑设备',
 'lock.title':'被锁定 IP 与账号','lock.empty':'当前没有被锁定的 IP 或账号','lock.kind':'类型','lock.kind_ip':'IP','lock.kind_account':'账号','lock.key':'IP / 账号','lock.until':'到期时间','lock.level':'锁定级别','lock.unlock':'解除锁定','lock.admin_only':'权限不足！',
-'lset.title':'登录失败锁定','lset.note':'锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。','lset.ip_title':'IP 锁定','lset.acct_title':'账号锁定','lset.priority':'● 优先','lset.fallback':'● 兜底','lset.view_locked':'查看被锁定 IP','lset.strategy':'锁定策略','lset.ip_first':'优先锁 IP（公网来源计 IP，内网来源计账号）','lset.both':'IP 与账号都计','lset.ip_en':'启用 IP 锁定','lset.ip_max':'IP 失败次数上限','lset.ip_secs':'IP 锁定时长（秒）','lset.acct_en':'启用账号锁定','lset.acct_max':'账号失败次数上限','lset.acct_secs':'账号锁定基础时长（秒，连续触发翻倍）','lset.window':'失败计数窗口（秒）','lset.retention':'操作日志保留天数（0 = 不自动清理）','lset.unbound_retention':'未绑定设备保留天数（0 = 不自动清理）',
+'lset.title':'Security Configuration','lset.note':'锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。','lset.ip_title':'IP 锁定','lset.acct_title':'账号锁定','lset.priority':'● 优先','lset.fallback':'● 兜底','lset.view_locked':'查看被锁定 IP','lset.strategy':'锁定策略','lset.ip_first':'优先锁 IP（公网来源计 IP，内网来源计账号）','lset.both':'IP 与账号都计','lset.ip_en':'启用 IP 锁定','lset.ip_max':'IP 失败次数上限','lset.ip_secs':'IP 锁定时长（秒）','lset.acct_en':'启用账号锁定','lset.acct_max':'账号失败次数上限','lset.acct_secs':'账号锁定基础时长（秒，连续触发翻倍）','lset.window':'失败计数窗口（秒）','lset.retention':'操作日志保留天数（0 = 不自动清理）','lset.unbound_retention':'未绑定设备保留天数（0 = 不自动清理）',
 'ov.users':'注册用户','ov.devices':'已绑定设备','ov.peers':'已注册终端（hbbs）','ov.relays':'已注册中继','ov.relays_online':'在线 {n}',
 'ov.stats':'统计','ov.st_today':'今天','ov.st_3d':'近 3 天','ov.st_7d':'近 7 天','ov.st_30d':'近 30 天','ov.st_conns':'连接次数','ov.st_dur':'连接时长','ov.st_files':'传输文件','ov.st_online':'在线率','ov.st_online_tip':'设备在线时长占已知时长的比例',
 'ov.load_fail':'概览加载失败，请刷新重试','ov.load_fail2':'概览加载失败：',
@@ -530,7 +544,7 @@ const I18N={zh:{
 'usr.title':'用户管理','usr.username':'用户名','usr.role':'角色','usr.status':'状态',
 'usr.created':'注册时间','usr.actions':'操作','usr.admin':'管理员','usr.regular':'普通',
 'usr.disabled':'已禁用','usr.active':'正常','usr.enable':'启用','usr.disable':'禁用',
-'usr.unadmin':'取消管理员','usr.make_admin':'设管理员','usr.reset_pwd':'重置密码','usr.disable_confirm':'禁用 {n}？该账号将无法登录。','usr.admin_confirm':'设 {n} 为管理员？管理员可管理全部设置与用户。','usr.unadmin_confirm':'取消 {n} 的管理员权限？',
+'usr.unadmin':'取消管理员','usr.make_admin':'设管理员','usr.reset_pwd':'重置密码','usr.disable_confirm':'禁用 {n}？该账号将无法登录。','usr.admin_confirm':'设 {n} 为管理员？管理员可管理全部配置与用户。','usr.unadmin_confirm':'取消 {n} 的管理员权限？',
 'usr.delete_confirm':'删除用户 {n}？该账号将无法登录，其设备变为未绑定，名下 API key 同时吊销；删除不可恢复。',
 'usr.pwd_prompt':'为 {n} 设置新密码（至少 6 位）','usr.pwd_reset':'已重置',
 'usr.create':'新建用户','usr.create_submit':'创建','usr.password':'密码','usr.new_name_ph':'请输入用户名','usr.new_pass_ph':'请输入密码','usr.created_ok':'用户已创建',
@@ -550,25 +564,25 @@ const I18N={zh:{
 'gen.label':'备注（可选）','gen.label_ph':'如：公司办公电脑','gen.btn':'生成 Windows 客户端',
 'gen.file':'文件','gen.remark':'备注','gen.by':'生成者','gen.time':'生成时间',
 'gen.link':'下载链接','gen.full_link':'复制完整链接',
-'gen.empty_admin':'尚未生成。先在「服务器设置」里填公网地址并下载模板。',
-'gen.empty_user':'尚未生成。生成前需管理员先在服务器设置里填公网地址并下载模板。',
+'gen.empty_admin':'尚未生成。先在「服务器配置」里填公网地址并下载模板。',
+'gen.empty_user':'尚未生成。生成前需管理员先在服务器配置里填公网地址并下载模板。',
 'gen.failed':'生成失败',
 'gen.delete_confirm':'删除生成的客户端「{n}」？删除后，已发出的下载链接立即失效，且不可恢复。',
 'gen.delete_failed':'删除失败',
 'cfg.title':'官方客户端手动配置',
 'cfg.desc':'已经装好官方 RustDesk 客户端的用户不用下载上面的安装包：在官方客户端「设置 → 网络」里填入下面四项，保存后即可登录本服务器的账号使用。下面显示的值与生成客户端内置的配置完全一致。',
-'cfg.unconfigured_admin':'尚未在「服务器设置」里填写公网地址，填好后这里会显示客户端配置。',
+'cfg.unconfigured_admin':'尚未在「服务器配置」里填写公网地址，填好后这里会显示客户端配置。',
 'cfg.unconfigured_user':'管理员尚未填写服务器公网地址，暂时无法显示客户端配置。',
 'cfg.host':'ID 服务器','cfg.relay':'中继服务器','cfg.api':'API 服务器','cfg.key':'密钥（Key）',
 'cfg.copy_all':'一键复制配置',
 'cfg.copy_hint':'复制后，在官方客户端「设置 → 网络」点粘贴图标即可导入整份配置，无需逐项填写。',
-'cfg.qr_hint':'安卓客户端在服务器设置页点扫码图标，扫此码即可导入配置。','cfg.qr_btn':'配置二维码',
+'cfg.qr_hint':'安卓客户端在服务器配置页点扫码图标，扫此码即可导入配置。','cfg.qr_btn':'配置二维码',
 'dl.title':'其他平台下载',
 'dl.desc':'其他平台请下载官方 RustDesk 客户端，安装后按上方「官方客户端手动配置」填写服务器地址与密钥，即可登录本服务器的账号使用。默认显示官方直链；勾选「镜像加速」后切换为经 GitHub 镜像下载的加速链接（iOS 为 App Store 直链，不受影响）。',
 'dl.mirror':'镜像加速','dl.empty':'暂无可下载的版本。','dl.latest':'官方最新版本：',
 'dl.platform':'平台','dl.file':'文件','dl.download':'下载','dl.official':'官方下载',
 'dl.mirror_link':'加速下载','dl.appstore':'App Store',
-'set.title':'服务器设置','set.host_label':'服务器公网地址（域名或 IP，不要带端口，生成客户端必填）',
+'set.title':'服务器配置','set.host_label':'服务器公网地址（域名或 IP，不要带端口，生成客户端必填）',
 'set.host_ph':'如 rd.example.com 或 203.0.113.10',
 'set.api_label':'API 地址覆盖（可空，默认 http://公网地址:21114）','set.api_ph':'可空',
 'set.mirror_label':'GitHub 加速镜像（可空，内置加速镜像）','set.mirror_enabled':'镜像加速（关：只直连下载）',
@@ -579,10 +593,10 @@ const I18N={zh:{
 'set.allowrc_note':'开启后控制端可改被控端密码与配置，仅限自有设备开启。',
 'set.mustlogin':'必须登录（所有客户端必须登录后才能连接）','set.trust_proxy':'信任反向代理转发头（按 X-Forwarded-For 取来源 IP）','set.trust_proxy_note':'仅在控制台经 WAF / 反向代理访问时开启；开启后控制台端口只允许反向代理连接，不要直接暴露。',
 'set.mustlogin_note':'开启后未登录的客户端无法连接；纯 ID+Key 部署请勿开启。',
-'set.save':'保存设置','set.unsaved':'有未保存更改','set.saved':'已保存','set.load_fail':'加载设置失败，请刷新重试',
-'set.load_fail2':'加载设置失败：','set.ports_title':'监听端口','set.port_id':'ID/中继','set.port_nat':'NAT','set.port_ws':'WebSocket','set.port_relay':'中继','set.port_api':'API','set.port_console':'控制台','set.port_https':'HTTPS 已启用',
+'set.save':'保存配置','set.unsaved':'有未保存更改','set.saved':'已保存','set.load_fail':'加载配置失败，请刷新重试',
+'set.load_fail2':'加载配置失败：','set.ports_title':'监听端口','set.port_id':'ID/中继','set.port_nat':'NAT','set.port_ws':'WebSocket','set.port_relay':'中继','set.port_api':'API','set.port_console':'控制台','set.port_https':'HTTPS 已启用',
 'set.ports_loading':'读取中…',
-'db.title':'数据库','db.current':'当前后端','db.sqlite':'SQLite（本地文件）','db.postgresql':'PostgreSQL',
+'db.title':'数据库配置','db.current':'当前后端','db.sqlite':'SQLite（本地文件）','db.postgresql':'PostgreSQL',
 'db.pending':'已写入切换配置，重启服务端后生效。','db.host':'PostgreSQL 地址','db.port':'端口',
 'db.dbname':'数据库名','db.username':'用户名','db.password':'密码','db.sslmode':'SSL 模式',
 'db.ssl_prefer':'优先加密','db.ssl_require':'必须加密','db.ssl_disable':'不加密',
@@ -663,7 +677,7 @@ const I18N={zh:{
 'relay.rotation':'轮询状态','relay.rotation_in':'在轮询中','relay.rotation_out':'未加入轮询',
 'relay.rotation_add':'加入轮询列表','relay.rotation_remove':'从轮询移除',
 'relay.rotation_restart_hint':'已写入 server.env，重启服务端后生效',
-'aud.title':'审计日志','aud.desc':'被控端上报的审计记录：连接会话、文件传输与告警。用户名来自设备绑定，未绑定设备只显示 ID。',
+'aud.title':'审计记录','aud.desc':'被控端上报的审计记录：连接会话、文件传输与告警。用户名来自设备绑定，未绑定设备只显示 ID。',
 'aud.tab_conn':'连接','aud.tab_file':'文件传输','aud.tab_alarm':'告警','aud.export':'导出 CSV','aud.col_time':'时间',
 'aud.disconnect':'断开','aud.disconnect_confirm':'确认断开这条会话？','aud.disconnect_sent':'已下发，被控端将在数秒内断开会话',
 'audf.send':'传出','audf.recv':'传入','audf.col_dir':'方向','audf.col_path':'路径','audf.col_files':'文件',
@@ -720,21 +734,23 @@ const I18N={zh:{
 'link.relayed':'{n} device(s) last connected via relay; the rest are direct or idle.','link.all_relayed':'Most devices connect via relay; check hole punching and port forwarding to cut latency.','link.k_relays':'Relay nodes','link.k_rotation':'Rotation list','link.k_devices':'Devices online','link.k_relayed':'Via relay','link.k_warn':'Note','link.online_n':'{o} / {t} online','link.entries':'{n} entries','link.devices_n':'{n} device(s)',
 'relay.ai_prompt':'Copy AI deployment prompt','relay.ai_text':'Help me deploy a RustDesk relay node on this machine: 1) download and extract the relay node package (relay-agent and hbbr); 2) in the extracted directory run: {cmd}; 3) make sure the firewall allows TCP 21117 and 21119; 4) after registration, tell me the node name so I can add it to the rotation in the console. The registration link works once; do not forward it.',
 'log.act.mfa_enable':'Enable MFA','log.act.mfa_disable':'Disable MFA','log.act.mfa_recovery':'Regenerate recovery codes','log.act.mfa_reset':'Reset MFA',
-'nav.overview':'Overview','nav.devices':'Devices','nav.audit':'Audit Log','nav.users':'User Management','nav.tokens':'API keys',
-'nav.genclient':'Generate Client','nav.settings':'Server Settings','nav.profile':'Profile',
-'nav.g_devices':'Devices & Audit','nav.g_manage':'Admin & Tools','nav.collapse':'Collapse sidebar',
+'nav.overview':'Overview','nav.devices':'Device List','nav.audit':'Audit Records','nav.users':'User List','nav.tokens':'API keys',
+'nav.genclient':'Generate Client','nav.settings':'Server Configuration','nav.profile':'Profile',
+'nav.collapse':'Collapse sidebar',
 'nav.expand':'Expand sidebar','nav.label':'Main navigation',
 'nav.relays':'Relay Nodes','nav.logs':'Log Management',
-'nav.groups':'Device Groups',
+'nav.groups':'Device Groups','nav.cfg-basic':'Basic Configuration','nav.cfg-db':'Database Configuration','nav.cfg-security':'Security Configuration','nav.cfg-push':'Notifications',
+'nav.usermgmt':'User Management','nav.ugroups':'User Groups','nav.perms':'Permissions','nav.devmgmt':'Device Management','nav.auditmgmt':'Audit Management',
+'ntf.not_enabled':'Notifications are not enabled','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
 'grp.title':'Device Groups','grp.strict':'Strict mode (only owners, admins and granted users may connect)',
-'grp.dg_title':'Device Groups','grp.ug_title':'User Groups','grp.grant_title':'Grants',
+'grp.dg_title':'Device Groups','grp.ug_title':'User Groups','grp.grant_title':'Permissions',
 'grp.name':'Name','grp.note':'Note','grp.devices':'Devices','grp.grants':'Grants','grp.members':'Members',
 'grp.new_dg':'New device group','grp.new_ug':'New user group','grp.rename':'Rename','grp.empty':'None yet',
 'grp.del_dg_confirm':'Delete device group "{n}"? Its devices become ungrouped and its grants are removed. This cannot be undone.',
 'grp.del_ug_confirm':'Delete user group "{n}"? Memberships and its grants are removed. This cannot be undone.',
 'grp.subject':'Grantee','grp.subject_user':'User','grp.subject_ug':'User group','grp.to_group':'Device group',
 'grp.perms':'Allowed connections','grp.perm_control':'Remote control','grp.perm_file':'File transfer','grp.perm_port':'Port forwarding','grp.perm_terminal':'Terminal','grp.perm_camera':'Camera',
-'grp.add_grant':'Add grant','grp.del_grant_confirm':'Delete this grant? This cannot be undone.',
+'grp.add_grant':'Adjust permissions','grp.del_grant_confirm':'Delete this grant? This cannot be undone.',
 'grp.add_member':'Add member','grp.pick_user':'Pick a user','grp.pick_subject':'Pick a grantee','grp.pick_group':'Pick a device group',
 'grp.need_perm':'Select at least one connection type','grp.saved':'Saved',
 'dev.group':'Group','dev.ungrouped':'Ungrouped','dev.group_all':'All groups','dev.move_to':'Move to','dev.move':'Move','dev.selected':'{n} selected',
@@ -762,7 +778,7 @@ const I18N={zh:{
 'usr.title':'User Management','usr.username':'Username','usr.role':'Role','usr.status':'Status',
 'usr.created':'Registered','usr.actions':'Actions','usr.admin':'Admin','usr.regular':'Regular',
 'usr.disabled':'Disabled','usr.active':'Active','usr.enable':'Enable','usr.disable':'Disable',
-'usr.unadmin':'Remove admin','usr.make_admin':'Make admin','usr.reset_pwd':'Reset password','usr.disable_confirm':'Disable {n}? The account will no longer be able to sign in.','usr.admin_confirm':'Make {n} an admin? Admins can manage all settings and users.','usr.unadmin_confirm':'Remove admin rights from {n}?',
+'usr.unadmin':'Remove admin','usr.make_admin':'Make admin','usr.reset_pwd':'Reset password','usr.disable_confirm':'Disable {n}? The account will no longer be able to sign in.','usr.admin_confirm':'Make {n} an admin? Admins can manage all configuration and users.','usr.unadmin_confirm':'Remove admin rights from {n}?',
 'usr.delete_confirm':'Delete user {n}? The account will no longer be able to sign in, its devices will become unbound, and its API keys will be revoked. This cannot be undone.',
 'usr.pwd_prompt':'Set a new password for {n} (at least 6 characters)','usr.pwd_reset':'Password reset',
 'usr.create':'Create user','usr.create_submit':'Create','usr.password':'Password','usr.new_name_ph':'Enter a username','usr.new_pass_ph':'Enter a password','usr.created_ok':'User created',
@@ -782,26 +798,26 @@ const I18N={zh:{
 'gen.label':'Remark (optional)','gen.label_ph':'e.g. office PC','gen.btn':'Generate Windows Client',
 'gen.file':'File','gen.remark':'Remark','gen.by':'Created by','gen.time':'Created',
 'gen.link':'Download link','gen.full_link':'Copy full link',
-'gen.empty_admin':'Nothing generated yet. Fill in the public address in Server Settings and download the template first.',
-'gen.empty_user':'Nothing generated yet. An admin must fill in the public address in Server Settings and download the template first.',
+'gen.empty_admin':'Nothing generated yet. Fill in the public address in Server Configuration and download the template first.',
+'gen.empty_user':'Nothing generated yet. An admin must fill in the public address in Server Configuration and download the template first.',
 'gen.failed':'Generation failed',
 'gen.delete_confirm':'Delete the generated client “{n}”? Issued download links will stop working immediately. This cannot be undone.',
 'gen.delete_failed':'Failed to delete',
 'cfg.title':'Manual Configuration for Official Client',
 'cfg.desc':'Users who already have the official RustDesk client installed do not need the installer above: fill in the four fields below in the official client under Settings → Network, save, and sign in with an account on this server. The values shown here are identical to the configuration built into generated clients.',
-'cfg.unconfigured_admin':'The public address has not been filled in under Server Settings; the client configuration will appear here once it is set.',
+'cfg.unconfigured_admin':'The public address has not been filled in under Server Configuration; the client configuration will appear here once it is set.',
 'cfg.unconfigured_user':'The admin has not filled in the public server address, so the client configuration cannot be shown yet.',
 'cfg.host':'ID Server','cfg.relay':'Relay Server','cfg.api':'API Server','cfg.key':'Key',
 'cfg.copy_all':'Copy Configuration',
 'cfg.copy_hint':'After copying, tap the paste icon in Settings → Network of the official client to import the whole configuration; no need to fill in each field.',
-'cfg.qr_hint':'In the Android client, tap the scan icon on the Server Settings page to import the configuration by scanning this code.','cfg.qr_btn':'Config QR Code',
+'cfg.qr_hint':'In the Android client, tap the scan icon on the Server Configuration page to import the configuration by scanning this code.','cfg.qr_btn':'Config QR Code',
 'dl.title':'Other Platform Downloads',
 'dl.desc':'For other platforms, download the official RustDesk client, install it, then fill in the server address and key from “Manual Configuration for Official Client” above to sign in with an account on this server. Direct links are shown by default; check “Use mirror” to switch to accelerated links via a GitHub mirror (iOS uses the App Store link and is unaffected).',
 'dl.mirror':'Use mirror','dl.empty':'No downloadable version available.',
 'dl.latest':'Latest official version: ','dl.platform':'Platform','dl.file':'File',
 'dl.download':'Download','dl.official':'Official download','dl.mirror_link':'Mirror download',
 'dl.appstore':'App Store',
-'set.title':'Server Settings','set.host_label':'Public server address (domain or IP, no port; required for generating clients)',
+'set.title':'Server Configuration','set.host_label':'Public server address (domain or IP, no port; required for generating clients)',
 'set.host_ph':'e.g. rd.example.com or 203.0.113.10',
 'set.api_label':'API URL override (optional; default http://<public address>:21114)','set.api_ph':'Optional',
 'set.mirror_label':'GitHub mirror (optional, built-in mirrors included)','set.mirror_enabled':'Mirror acceleration (off: direct download only)',
@@ -812,10 +828,10 @@ const I18N={zh:{
 'set.allowrc_note':'When on, controllers can change the controlled side’s password and settings; only enable on your own devices.',
 'set.mustlogin':'Require login (all clients must log in before connecting)','set.trust_proxy':'Trust reverse-proxy forwarding headers (source IP from X-Forwarded-For)','set.trust_proxy_note':'Only enable when the console is reached through a WAF / reverse proxy; once on, the console port must only accept connections from that proxy.',
 'set.mustlogin_note':'When on, clients that are not logged in cannot connect; do not enable on ID+key-only deployments.',
-'set.save':'Save Settings','set.unsaved':'Unsaved changes','set.saved':'Saved','set.load_fail':'Failed to load settings. Refresh and retry.',
-'set.load_fail2':'Failed to load settings: ','set.ports_title':'Listening Ports','set.port_id':'ID/Relay','set.port_nat':'NAT','set.port_ws':'WebSocket','set.port_relay':'Relay','set.port_api':'API','set.port_console':'Console','set.port_https':'HTTPS on',
+'set.save':'Save Settings','set.unsaved':'Unsaved changes','set.saved':'Saved','set.load_fail':'Failed to load configuration. Refresh and retry.',
+'set.load_fail2':'Failed to load configuration: ','set.ports_title':'Listening Ports','set.port_id':'ID/Relay','set.port_nat':'NAT','set.port_ws':'WebSocket','set.port_relay':'Relay','set.port_api':'API','set.port_console':'Console','set.port_https':'HTTPS on',
 'set.ports_loading':'Loading…',
-'db.title':'Database','db.current':'Current backend','db.sqlite':'SQLite (local files)','db.postgresql':'PostgreSQL',
+'db.title':'Database Configuration','db.current':'Current backend','db.sqlite':'SQLite (local files)','db.postgresql':'PostgreSQL',
 'db.pending':'Switch saved; it takes effect after restarting the server.','db.host':'PostgreSQL host','db.port':'Port',
 'db.dbname':'Database','db.username':'Username','db.password':'Password','db.sslmode':'SSL mode',
 'db.ssl_prefer':'Prefer','db.ssl_require':'Require','db.ssl_disable':'Disable',
@@ -896,7 +912,7 @@ const I18N={zh:{
 'relay.rotation':'Rotation status','relay.rotation_in':'In rotation','relay.rotation_out':'Not in rotation',
 'relay.rotation_add':'Add to rotation','relay.rotation_remove':'Remove from rotation',
 'relay.rotation_restart_hint':'Saved to server.env; restart the server to apply',
-'aud.title':'Audit Log','aud.desc':'Audit records reported by controlled devices: connection sessions, file transfers and alarms. Usernames come from device binding; unbound devices show only their ID.',
+'aud.title':'Audit Records','aud.desc':'Audit records reported by controlled devices: connection sessions, file transfers and alarms. Usernames come from device binding; unbound devices show only their ID.',
 'aud.tab_conn':'Connections','aud.tab_file':'File Transfers','aud.tab_alarm':'Alarms','aud.export':'Export CSV','aud.col_time':'Time',
 'aud.disconnect':'Disconnect','aud.disconnect_confirm':'Disconnect this session?','aud.disconnect_sent':'Sent — the device will close the session within seconds',
 'audf.send':'Sent','audf.recv':'Received','audf.col_dir':'Direction','audf.col_path':'Path','audf.col_files':'Files',
@@ -2669,19 +2685,34 @@ var qrcode = function() {
 <div class="sb-brand"><img class="sb-logo" src="/logo.png" alt="" aria-hidden="true"><h1 data-i18n="app.title">VantDesk 服务控制台</h1></div>
 <nav aria-label="主导航" data-i18n-aria="nav.label">
 <button data-s="overview" class="adminonly active" title="概览" data-i18n-title="nav.overview"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></span><span class="nav-label" data-i18n="nav.overview">概览</span></button>
-<div class="nav-group-label" data-i18n="nav.g_devices">设备与审计</div>
-<button data-s="devices" title="设备" data-i18n-title="nav.devices"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="9" rx="1"/><path d="M6 14h4M8 11v3"/></svg></span><span class="nav-label" data-i18n="nav.devices">设备</span></button>
-<button data-s="groups" class="adminonly" title="设备分组" data-i18n-title="nav.groups"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="1.8" width="5.4" height="5.4" rx="1"/><rect x="8.8" y="1.8" width="5.4" height="5.4" rx="1"/><rect x="1.8" y="8.8" width="5.4" height="5.4" rx="1"/><rect x="8.8" y="8.8" width="5.4" height="5.4" rx="1"/></svg></span><span class="nav-label" data-i18n="nav.groups">设备分组</span></button>
-<button data-s="audit" title="审计日志" data-i18n-title="nav.audit"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="2" width="9" height="12" rx="1"/><path d="M6 5.5h4M6 8.5h4M6 11.5h2.5"/></svg></span><span class="nav-label" data-i18n="nav.audit">审计日志</span></button>
-<div class="nav-group-label" data-i18n="nav.g_manage">管理与工具</div>
-<button data-s="genclient" title="生成客户端" data-i18n-title="nav.genclient"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8.5M4.5 7.5 8 11l3.5-3.5M3 13.5h10"/></svg></span><span class="nav-label" data-i18n="nav.genclient">生成客户端</span></button>
-<button data-s="users" class="adminonly" title="用户管理" data-i18n-title="nav.users"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5" r="2.6"/><path d="M2.8 14c.5-2.9 2.6-4.5 5.2-4.5S12.7 11.1 13.2 14"/></svg></span><span class="nav-label" data-i18n="nav.users">用户管理</span></button>
-<button data-s="relays" class="adminonly" title="中继节点" data-i18n-title="nav.relays"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="1.8"/><circle cx="8" cy="2.4" r="1.3"/><circle cx="13.2" cy="11.2" r="1.3"/><circle cx="2.8" cy="11.2" r="1.3"/><path d="M8 3.7v2.5M9.6 9.1l2.3 1.2M6.4 9.1l-2.3 1.2"/></svg></span><span class="nav-label" data-i18n="nav.relays">中继节点</span></button>
-<button data-s="logs" title="日志管理" data-i18n-title="nav.logs"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5v11M7.5 2.5v11M11 2.5v11M13.8 5.5 11 4.8M2.2 10.5 5 11.2"/></svg></span><span class="nav-label" data-i18n="nav.logs">日志管理</span></button>
-<button data-s="settings" class="adminonly" title="服务器设置" data-i18n-title="nav.settings"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M11.8 4.2l-1.4 1.4M5.6 10.4l-1.4 1.4"/></svg></span><span class="nav-label" data-i18n="nav.settings">服务器设置</span></button>
-<button data-s="tokens" title="API key" data-i18n-title="nav.tokens"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="8" r="3"/><path d="M8.5 8H14M11.5 8v2.5M14 8v1.8"/></svg></span><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
+<button type="button" class="nav-parent" data-parent="settings" title="服务器配置" data-i18n-title="nav.settings" aria-expanded="false"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M11.8 4.2l-1.4 1.4M5.6 10.4l-1.4 1.4"/></svg></span><span class="nav-label" data-i18n="nav.settings">服务器配置</span><svg class="nav-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+<div class="nav-sub" data-sub="settings">
+<button type="button" data-s="cfg-basic" class="nav-subitem adminonly" title="基本配置" data-i18n-title="nav.cfg-basic"><span class="nav-label" data-i18n="nav.cfg-basic">基本配置</span></button>
+<button type="button" data-s="cfg-db" class="nav-subitem adminonly" title="数据库配置" data-i18n-title="nav.cfg-db"><span class="nav-label" data-i18n="nav.cfg-db">数据库配置</span></button>
+<button type="button" data-s="cfg-security" class="nav-subitem adminonly" title="安全配置" data-i18n-title="nav.cfg-security"><span class="nav-label" data-i18n="nav.cfg-security">安全配置</span></button>
+<button type="button" data-s="cfg-push" class="nav-subitem adminonly" title="消息推送" data-i18n-title="nav.cfg-push"><span class="nav-label" data-i18n="nav.cfg-push">消息推送</span></button>
+<button type="button" data-s="genclient" class="nav-subitem" title="生成客户端" data-i18n-title="nav.genclient"><span class="nav-label" data-i18n="nav.genclient">生成客户端</span></button>
+<button type="button" data-s="tokens" class="nav-subitem" title="API key" data-i18n-title="nav.tokens"><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
+</div>
+<button type="button" class="nav-parent adminonly" data-parent="users" title="用户管理" data-i18n-title="nav.usermgmt" aria-expanded="false"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5" r="2.6"/><path d="M2.8 14c.5-2.9 2.6-4.5 5.2-4.5S12.7 11.1 13.2 14"/></svg></span><span class="nav-label" data-i18n="nav.usermgmt">用户管理</span><svg class="nav-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+<div class="nav-sub adminonly" data-sub="users">
+<button type="button" data-s="ugroups" class="nav-subitem adminonly" title="用户组" data-i18n-title="nav.ugroups"><span class="nav-label" data-i18n="nav.ugroups">用户组</span></button>
+<button type="button" data-s="perms" class="nav-subitem adminonly" title="权限管理" data-i18n-title="nav.perms"><span class="nav-label" data-i18n="nav.perms">权限管理</span></button>
+<button type="button" data-s="users" class="nav-subitem adminonly" title="用户列表" data-i18n-title="nav.users"><span class="nav-label" data-i18n="nav.users">用户列表</span></button>
+</div>
+<button type="button" class="nav-parent" data-parent="devmgmt" title="设备管理" data-i18n-title="nav.devmgmt" aria-expanded="false"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="9" rx="1"/><path d="M6 14h4M8 11v3"/></svg></span><span class="nav-label" data-i18n="nav.devmgmt">设备管理</span><svg class="nav-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+<div class="nav-sub" data-sub="devmgmt">
+<button type="button" data-s="groups" class="nav-subitem adminonly" title="设备分组" data-i18n-title="nav.groups"><span class="nav-label" data-i18n="nav.groups">设备分组</span></button>
+<button type="button" data-s="devices" class="nav-subitem" title="设备列表" data-i18n-title="nav.devices"><span class="nav-label" data-i18n="nav.devices">设备列表</span></button>
+<button type="button" data-s="relays" class="nav-subitem adminonly" title="中继节点" data-i18n-title="nav.relays"><span class="nav-label" data-i18n="nav.relays">中继节点</span></button>
+</div>
+<button type="button" class="nav-parent" data-parent="auditmgmt" title="审计管理" data-i18n-title="nav.auditmgmt" aria-expanded="false"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="2" width="9" height="12" rx="1"/><path d="M6 5.5h4M6 8.5h4M6 11.5h2.5"/></svg></span><span class="nav-label" data-i18n="nav.auditmgmt">审计管理</span><svg class="nav-caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+<div class="nav-sub" data-sub="auditmgmt">
+<button type="button" data-s="audit" class="nav-subitem" title="审计记录" data-i18n-title="nav.audit"><span class="nav-label" data-i18n="nav.audit">审计记录</span></button>
+<button type="button" data-s="logs" class="nav-subitem" title="日志管理" data-i18n-title="nav.logs"><span class="nav-label" data-i18n="nav.logs">日志管理</span></button>
+</div>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.8</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.9</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2689,7 +2720,7 @@ var qrcode = function() {
 <div class="topbar">
 <button class="ghost" id="menu-btn" aria-label="菜单"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
 <img class="topbar-logo" src="/logo.png" alt="" aria-hidden="true"><span class="topbar-title" id="topbar-title">概览</span>
-<div class="search-wrap"><span class="search-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg></span><input type="search" id="top-search" data-i18n-ph="search.ph" data-i18n-aria="search.ph" placeholder="搜索设备 / 用户 / IP" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list"><div class="search-results" id="search-results" role="listbox" hidden></div></div><button type="button" class="ghost iconbtn" id="theme-btn"></button><button type="button" class="ghost iconbtn" id="lang-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4"/><path d="M8 1.8c1.7 1.8 2.5 3.9 2.5 6.2s-.8 4.4-2.5 6.2c-1.7-1.8-2.5-3.9-2.5-6.2S6.3 3.6 8 1.8z"/></svg></button><div class="user-menu-wrap"><button type="button" class="user-chip" id="user-menu-btn" aria-haspopup="true" aria-expanded="false"><span id="who-av"></span><span id="who" class="muted"></span><svg class="caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><div class="user-menu" id="user-menu" hidden><div class="um-head"><span id="um-av"></span><div><div class="um-name" id="um-name"></div><div class="um-sub" id="um-sub"></div></div></div><button type="button" id="profilemenu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M3 13.4c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></svg><span data-i18n="nav.profile">个人设置</span></button><button type="button" id="logout" class="danger"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v7.6A1.7 1.7 0 0 0 4.2 13.5H6"/><path d="M9.8 5.2 13 8l-3.2 2.8M12.8 8H6.5"/></svg><span data-i18n="app.logout">退出登录</span></button></div></div>
+<div class="search-wrap"><span class="search-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg></span><input type="search" id="top-search" data-i18n-ph="search.ph" data-i18n-aria="search.ph" placeholder="搜索设备 / 用户 / IP" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list"><div class="search-results" id="search-results" role="listbox" hidden></div></div><button type="button" class="ghost iconbtn" id="theme-btn"></button><button type="button" class="ghost iconbtn" id="lang-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4"/><path d="M8 1.8c1.7 1.8 2.5 3.9 2.5 6.2s-.8 4.4-2.5 6.2c-1.7-1.8-2.5-3.9-2.5-6.2S6.3 3.6 8 1.8z"/></svg></button><div class="user-menu-wrap"><button type="button" class="user-chip" id="user-menu-btn" aria-haspopup="true" aria-expanded="false"><span id="who-av"></span><span id="who" class="muted"></span><svg class="caret" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><div class="user-menu" id="user-menu" hidden><div class="um-head"><span id="um-av"></span><div><div class="um-name" id="um-name"></div><div class="um-sub" id="um-sub"></div></div></div><button type="button" id="profilemenu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M3 13.4c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></svg><span data-i18n="nav.profile">个人配置</span></button><button type="button" id="logout" class="danger"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2v7.6A1.7 1.7 0 0 0 4.2 13.5H6"/><path d="M9.8 5.2 13 8l-3.2 2.8M12.8 8H6.5"/></svg><span data-i18n="app.logout">退出登录</span></button></div></div>
 </div>
 <div id="toast" role="status"></div>
 <dialog id="av-dialog" style="max-width:420px;width:92vw">
@@ -2734,7 +2765,7 @@ var qrcode = function() {
 <dialog id="cfg-qr-dialog" closedby="any" aria-labelledby="cfg-qr-title" style="max-width:360px;width:92vw;text-align:center">
 <h2 id="cfg-qr-title" style="margin-top:0" data-i18n="cfg.qr_btn">配置二维码</h2>
 <canvas id="cfg-qr"></canvas>
-<p class="muted" data-i18n="cfg.qr_hint">安卓客户端在服务器设置页点扫码图标，扫此码即可导入配置。</p>
+<p class="muted" data-i18n="cfg.qr_hint">安卓客户端在服务器配置页点扫码图标，扫此码即可导入配置。</p>
 <p style="margin:12px 0 0"><button class="ghost" id="cfg-qr-close" data-i18n="app.close">关闭</button></p>
 </dialog>
 <dialog id="grp-edit-dialog" aria-labelledby="grp-edit-title" style="max-width:420px;width:92vw">
@@ -2808,9 +2839,13 @@ var qrcode = function() {
 <div class="card adminonly"><h2 data-i18n="grp.dg_title">设备组</h2>
 <p><button id="grp-new-dg" data-i18n="grp.new_dg">新建设备组</button></p>
 <div id="grp-dg-list" data-i18n="app.loading">加载中…</div></div>
+</section>
+<section id="s-ugroups">
 <div class="card adminonly"><h2 data-i18n="grp.ug_title">用户组</h2>
 <p><button id="grp-new-ug" data-i18n="grp.new_ug">新建用户组</button></p>
 <div id="grp-ug-list" data-i18n="app.loading">加载中…</div></div>
+</section>
+<section id="s-perms">
 <div class="card adminonly"><h2 data-i18n="grp.grant_title">授权</h2>
 <div id="grp-grant-list" data-i18n="app.loading">加载中…</div>
 <p class="filter-row" style="margin-top:12px">
@@ -2916,9 +2951,9 @@ var qrcode = function() {
 <div id="dl-body" data-i18n="app.loading">加载中…</div></div>
 </section>
 
-<section id="s-settings">
-<div class="card"><div class="set-savebar" id="set-savebar"><span id="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button id="set-save-top" data-i18n="set.save">保存设置</button></div>
-<div class="err" id="set-err"></div><div class="ok" id="set-ok"></div>
+<section id="s-cfg-basic">
+<div class="card"><div class="set-savebar" ><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
+<div class="err set-err"></div><div class="ok set-ok"></div>
 <div class="field-row set-row"><label class="req" for="set-host" data-i18n="set.host_label">服务器公网地址（域名或 IP，不要带端口，生成客户端必填）</label>
 <input class="mono" id="set-host" placeholder="如 rd.example.com 或 203.0.113.10" data-i18n-ph="set.host_ph"></div>
 <div class="field-row set-row"><label for="set-api" data-i18n="set.api_label">API 地址覆盖（可空，默认 http://公网地址:21114）</label>
@@ -2935,6 +2970,60 @@ var qrcode = function() {
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-trustproxy"> <span data-i18n="set.trust_proxy">信任反向代理转发头（按 X-Forwarded-For 取来源 IP）</span></label>
 <p class="muted" data-i18n="set.trust_proxy_note">仅在控制台经 WAF / 反向代理访问时开启；开启后控制台端口只允许反向代理连接，不要直接暴露。</p></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-mfareq"> <span data-i18n="mfa.set_required">强制开启 MFA（所有用户须绑定验证器）</span></label></div>
+</div>
+<div class="card"><h2 data-i18n="set.ports_title">监听端口</h2>
+<p class="ports-badges" id="ports-line" data-i18n="set.ports_loading">读取中…</p></div>
+<div class="set-duo">
+<div class="card"><h2 data-i18n="set.tpl_title">官方客户端模板</h2>
+<p class="muted" id="tpl-status" data-i18n="set.tpl_checking">检查中…</p>
+<div class="card-spacer"></div>
+<label data-i18n="set.tpl_ver_label">版本（可空 = 最新版）</label><input class="mono" id="tpl-ver" placeholder="如 1.4.2" data-i18n-ph="set.tpl_ver_ph">
+<button id="tpl-btn" data-i18n="set.tpl_btn">下载/更新模板</button>
+<div id="tpl-prog" style="display:none;margin-top:12px">
+<div class="prog">
+<div class="prog-bar" id="tpl-bar"></div>
+</div>
+<p class="muted" id="tpl-detail"></p>
+</div>
+</div>
+<div class="card"><h2 data-i18n="set.upd_title">服务端版本更新</h2>
+<p class="muted" id="upd-current" data-i18n="set.upd_loading">读取中…</p>
+<div class="err" id="upd-err"></div>
+<div class="card-spacer"></div>
+<p style="margin:0"><button id="upd-check" data-i18n="set.upd_check">检测更新</button></p>
+<label class="switch-row"><input type="checkbox" id="upd-prerelease"> <span data-i18n="set.upd_prerelease">检测预览版</span></label>
+<div id="upd-result" style="display:none;margin-top:12px"></div>
+<div id="upd-prog" style="display:none;margin-top:12px">
+<div class="prog">
+<div class="prog-bar" id="upd-bar"></div>
+</div>
+<p class="muted" id="upd-detail"></p>
+</div>
+</div>
+</div>
+</section>
+<section id="s-cfg-db">
+<div class="card"><h2 data-i18n="db.title">数据库</h2>
+<div class="err" id="db-err"></div><div class="ok" id="db-ok"></div>
+<div class="field-row set-row"><label data-i18n="db.current">当前后端</label><span id="db-current" class="mono"></span></div>
+<p class="muted" id="db-pending" style="display:none" data-i18n="db.pending">已写入切换配置，重启服务端后生效。</p>
+<div id="db-form">
+<div class="field-row set-row"><label for="db-host" data-i18n="db.host">PostgreSQL 地址</label><input class="mono" id="db-host" placeholder="db.example.com"></div>
+<div class="field-row set-row"><label for="db-port" data-i18n="db.port">端口</label><input id="db-port" type="number" min="1" max="65535" value="5432"></div>
+<div class="field-row set-row"><label for="db-name" data-i18n="db.dbname">数据库名</label><input class="mono" id="db-name" placeholder="vantdesk"></div>
+<div class="field-row set-row"><label for="db-user" data-i18n="db.username">用户名</label><input class="mono" id="db-user" placeholder="vantdesk"></div>
+<div class="field-row set-row"><label for="db-pass" data-i18n="db.password">密码</label><input class="mono" id="db-pass" type="password" autocomplete="new-password"></div>
+<div class="field-row set-row"><label for="db-ssl" data-i18n="db.sslmode">SSL 模式</label><select id="db-ssl"><option value="prefer" data-i18n="db.ssl_prefer">优先加密</option><option value="require" data-i18n="db.ssl_require">必须加密</option><option value="disable" data-i18n="db.ssl_disable">不加密</option></select></div>
+<p style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0"><button type="button" class="ghost" id="db-test" data-i18n="db.test">测试连接</button><button type="button" id="db-migrate" data-i18n="db.migrate">一键迁移到 PostgreSQL</button></p>
+<div id="db-preflight" style="display:none;margin-top:12px"></div>
+</div>
+<p id="db-rollback-row" style="display:none;margin:12px 0 0"><button type="button" class="danger" id="db-rollback" data-i18n="db.rollback">切回 SQLite</button></p>
+<p class="muted" id="db-env" style="display:none" data-i18n="db.env_note">PostgreSQL 由 DATABASE_URL 环境变量指定。</p>
+</div>
+</section>
+<section id="s-cfg-security">
+<div class="card"><div class="set-savebar"><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
+<div class="err set-err"></div><div class="ok set-ok"></div>
 <h2 style="margin-top:20px" data-i18n="lset.title">登录失败锁定</h2>
 <p class="lock-note" data-i18n="lset.note">锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。</p>
 <div class="lock-grid">
@@ -2983,74 +3072,42 @@ var qrcode = function() {
 <div class="field-row set-row"><label for="set-ldap-gattr" data-i18n="sso.group_attr">组字段</label><input class="mono" id="set-ldap-gattr" placeholder="memberOf"></div>
 <div class="field-row set-row"><label for="set-ldap-adming" data-i18n="sso.admin_group">管理员组 DN</label><input class="mono" id="set-ldap-adming" placeholder="cn=vantdesk-admins,ou=groups,dc=example,dc=com"></div>
 <div class="field-row set-row"><label for="set-ldap-gmap" data-i18n="sso.group_map">AD 组映射（一行一条：组DN = 用户组名）</label><textarea class="mono" id="set-ldap-gmap" rows="3" placeholder="cn=ops,ou=groups,dc=example,dc=com = 运维"></textarea></div>
-<h2 style="margin-top:20px" data-i18n="ntf.title">消息推送</h2>
+<p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="lock-view" data-i18n="lset.view_locked">查看被锁定 IP</button></p></div>
+</section>
+<section id="s-cfg-push">
+<div class="card"><div class="set-savebar"><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
+<div class="err set-err"></div><div class="ok set-ok"></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-ntf-en"> <span data-i18n="ntf.enabled">启用推送</span></label>
 <label class="switch-row"><input type="checkbox" id="set-ntf-login"> <span data-i18n="ntf.ev_login">登录成败与锁定</span></label>
 <label class="switch-row"><input type="checkbox" id="set-ntf-device"> <span data-i18n="ntf.ev_device">设备上线/下线</span></label>
 <label class="switch-row"><input type="checkbox" id="set-ntf-new"> <span data-i18n="ntf.ev_new">新设备</span></label></div>
+<p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="ntf-test" data-i18n="ntf.test">测试发送</button></p></div>
+<div class="card ntf-app" data-app="serverchan"><div class="ntf-app-head"><h2 data-i18n="ntf.app_serverchan">Server酱</h2><label class="switch-row ntf-app-switch"><input type="checkbox" id="set-ntf-serverchan-en" class="ntf-app-en" data-app="serverchan" aria-label="Server酱"></label></div><div class="ntf-app-body">
 <div class="field-row set-row"><label for="set-ntf-sc" data-i18n="ntf.serverchan">Server酱 SendKey</label><input class="mono" id="set-ntf-sc" type="password" autocomplete="new-password"></div>
+</div></div>
+<div class="card ntf-app" data-app="dingtalk"><div class="ntf-app-head"><h2 data-i18n="ntf.app_dingtalk">钉钉</h2><label class="switch-row ntf-app-switch"><input type="checkbox" id="set-ntf-dingtalk-en" class="ntf-app-en" data-app="dingtalk" aria-label="钉钉"></label></div><div class="ntf-app-body">
 <div class="field-row set-row"><label for="set-ntf-dt" data-i18n="ntf.dingtalk_url">钉钉机器人 Webhook</label><input class="mono" id="set-ntf-dt" type="password" autocomplete="new-password" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…"></div>
 <div class="field-row set-row"><label for="set-ntf-dts" data-i18n="ntf.dingtalk_secret">钉钉加签密钥（可空）</label><input class="mono" id="set-ntf-dts" type="password" autocomplete="new-password"></div>
+</div></div>
+<div class="card ntf-app" data-app="feishu"><div class="ntf-app-head"><h2 data-i18n="ntf.app_feishu">飞书</h2><label class="switch-row ntf-app-switch"><input type="checkbox" id="set-ntf-feishu-en" class="ntf-app-en" data-app="feishu" aria-label="飞书"></label></div><div class="ntf-app-body">
 <div class="field-row set-row"><label for="set-ntf-fs" data-i18n="ntf.feishu_url">飞书机器人 Webhook</label><input class="mono" id="set-ntf-fs" type="password" autocomplete="new-password" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…"></div>
 <div class="field-row set-row"><label for="set-ntf-fss" data-i18n="ntf.feishu_secret">飞书签名密钥（可空）</label><input class="mono" id="set-ntf-fss" type="password" autocomplete="new-password"></div>
+</div></div>
+<div class="card ntf-app" data-app="wecom-bot"><div class="ntf-app-head"><h2 data-i18n="ntf.app_wecom_bot">企业微信群机器人</h2><label class="switch-row ntf-app-switch"><input type="checkbox" id="set-ntf-wecom-bot-en" class="ntf-app-en" data-app="wecom-bot" aria-label="企业微信群机器人"></label></div><div class="ntf-app-body">
 <div class="field-row set-row"><label for="set-ntf-wc" data-i18n="ntf.wecom_url">企业微信群机器人 Webhook</label><input class="mono" id="set-ntf-wc" type="password" autocomplete="new-password" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…"></div>
+</div></div>
+<div class="card ntf-app" data-app="wecom-app"><div class="ntf-app-head"><h2 data-i18n="ntf.app_wecom_app">企业微信自建应用</h2><label class="switch-row ntf-app-switch"><input type="checkbox" id="set-ntf-wecom-app-en" class="ntf-app-en" data-app="wecom-app" aria-label="企业微信自建应用"></label></div><div class="ntf-app-body">
 <div class="field-row set-row"><label for="set-ntf-wcorp" data-i18n="ntf.wecom_corp">企业微信 CorpID</label><input class="mono" id="set-ntf-wcorp"></div>
 <div class="field-row set-row"><label for="set-ntf-wagent" data-i18n="ntf.wecom_agent">企业微信应用 AgentID</label><input class="mono" id="set-ntf-wagent" inputmode="numeric"></div>
 <div class="field-row set-row"><label for="set-ntf-wsecret" data-i18n="ntf.wecom_secret">企业微信应用 Secret</label><input class="mono" id="set-ntf-wsecret" type="password" autocomplete="new-password"></div>
 <div class="field-row set-row"><label for="set-ntf-wto" data-i18n="ntf.wecom_touser">企业微信接收人（空=@all）</label><input class="mono" id="set-ntf-wto" placeholder="@all"></div>
+</div></div>
+<div class="card ntf-app" data-app="mp"><div class="ntf-app-head"><h2 data-i18n="ntf.app_mp">微信公众号模板消息</h2><label class="switch-row ntf-app-switch"><input type="checkbox" id="set-ntf-mp-en" class="ntf-app-en" data-app="mp" aria-label="微信公众号模板消息"></label></div><div class="ntf-app-body">
 <div class="field-row set-row"><label for="set-ntf-mpapp" data-i18n="ntf.mp_appid">公众号 AppID</label><input class="mono" id="set-ntf-mpapp"></div>
 <div class="field-row set-row"><label for="set-ntf-mpsecret" data-i18n="ntf.mp_secret">公众号 AppSecret</label><input class="mono" id="set-ntf-mpsecret" type="password" autocomplete="new-password"></div>
 <div class="field-row set-row"><label for="set-ntf-mptpl" data-i18n="ntf.mp_template">公众号模板 ID</label><input class="mono" id="set-ntf-mptpl"></div>
 <div class="field-row set-row"><label for="set-ntf-mpoid" data-i18n="ntf.mp_openid">公众号接收人 OpenID</label><input class="mono" id="set-ntf-mpoid"></div>
-<p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="ntf-test" data-i18n="ntf.test">测试发送</button></p>
-<p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="lock-view" data-i18n="lset.view_locked">查看被锁定 IP</button></p></div>
-<div class="card"><h2 data-i18n="set.ports_title">监听端口</h2>
-<p class="ports-badges" id="ports-line" data-i18n="set.ports_loading">读取中…</p></div>
-<div class="card"><h2 data-i18n="db.title">数据库</h2>
-<div class="err" id="db-err"></div><div class="ok" id="db-ok"></div>
-<div class="field-row set-row"><label data-i18n="db.current">当前后端</label><span id="db-current" class="mono"></span></div>
-<p class="muted" id="db-pending" style="display:none" data-i18n="db.pending">已写入切换配置，重启服务端后生效。</p>
-<div id="db-form">
-<div class="field-row set-row"><label for="db-host" data-i18n="db.host">PostgreSQL 地址</label><input class="mono" id="db-host" placeholder="db.example.com"></div>
-<div class="field-row set-row"><label for="db-port" data-i18n="db.port">端口</label><input id="db-port" type="number" min="1" max="65535" value="5432"></div>
-<div class="field-row set-row"><label for="db-name" data-i18n="db.dbname">数据库名</label><input class="mono" id="db-name" placeholder="vantdesk"></div>
-<div class="field-row set-row"><label for="db-user" data-i18n="db.username">用户名</label><input class="mono" id="db-user" placeholder="vantdesk"></div>
-<div class="field-row set-row"><label for="db-pass" data-i18n="db.password">密码</label><input class="mono" id="db-pass" type="password" autocomplete="new-password"></div>
-<div class="field-row set-row"><label for="db-ssl" data-i18n="db.sslmode">SSL 模式</label><select id="db-ssl"><option value="prefer" data-i18n="db.ssl_prefer">优先加密</option><option value="require" data-i18n="db.ssl_require">必须加密</option><option value="disable" data-i18n="db.ssl_disable">不加密</option></select></div>
-<p style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 0"><button type="button" class="ghost" id="db-test" data-i18n="db.test">测试连接</button><button type="button" id="db-migrate" data-i18n="db.migrate">一键迁移到 PostgreSQL</button></p>
-<div id="db-preflight" style="display:none;margin-top:12px"></div>
-</div>
-<p id="db-rollback-row" style="display:none;margin:12px 0 0"><button type="button" class="danger" id="db-rollback" data-i18n="db.rollback">切回 SQLite</button></p>
-<p class="muted" id="db-env" style="display:none" data-i18n="db.env_note">PostgreSQL 由 DATABASE_URL 环境变量指定。</p>
-</div>
-<div class="set-duo">
-<div class="card"><h2 data-i18n="set.tpl_title">官方客户端模板</h2>
-<p class="muted" id="tpl-status" data-i18n="set.tpl_checking">检查中…</p>
-<div class="card-spacer"></div>
-<label data-i18n="set.tpl_ver_label">版本（可空 = 最新版）</label><input class="mono" id="tpl-ver" placeholder="如 1.4.2" data-i18n-ph="set.tpl_ver_ph">
-<button id="tpl-btn" data-i18n="set.tpl_btn">下载/更新模板</button>
-<div id="tpl-prog" style="display:none;margin-top:12px">
-<div class="prog">
-<div class="prog-bar" id="tpl-bar"></div>
-</div>
-<p class="muted" id="tpl-detail"></p>
-</div>
-</div>
-<div class="card"><h2 data-i18n="set.upd_title">服务端版本更新</h2>
-<p class="muted" id="upd-current" data-i18n="set.upd_loading">读取中…</p>
-<div class="err" id="upd-err"></div>
-<div class="card-spacer"></div>
-<p style="margin:0"><button id="upd-check" data-i18n="set.upd_check">检测更新</button></p>
-<label class="switch-row"><input type="checkbox" id="upd-prerelease"> <span data-i18n="set.upd_prerelease">检测预览版</span></label>
-<div id="upd-result" style="display:none;margin-top:12px"></div>
-<div id="upd-prog" style="display:none;margin-top:12px">
-<div class="prog">
-<div class="prog-bar" id="upd-bar"></div>
-</div>
-<p class="muted" id="upd-detail"></p>
-</div>
-</div>
-</div>
+</div></div>
 </section>
 </div>
 </div>
@@ -3147,11 +3204,11 @@ window.__onLangChange=()=>{
   setTopTitle(s);applySbCollapsed();
   if(s==='overview')loadOverview(); if(s==='devices')loadDevices();
   if(s==='relays')loadDevices();
-  if(s==='groups')loadGroups();
+  if(s==='groups'||s==='ugroups'||s==='perms')loadGroups();
   if(s==='logs'){if(ME&&ME.is_admin){loadOpLog(LOG_PAGE);loadLocks();}loadPresence(PRES_PAGE);}
   if(s==='audit')loadAuditCurrent();
   if(s==='users')loadUsers(); if(s==='tokens')loadTokens();
-  if(s==='genclient'){loadGen();loadCfg();loadDl();} if(s==='settings')loadSettings();
+  if(s==='genclient'){loadGen();loadCfg();loadDl();} if(s.indexOf('cfg-')===0)loadSettings();
   if(s==='profile')loadMfa();
   if(RELAY_DETAIL_ID)showRelay(RELAY_DETAIL_ID);
   renderWhoAvatar();
@@ -3160,14 +3217,16 @@ window.__onLangChange=()=>{
 // v38: hash routing — the console section lives in the URL (#/devices,
 // #/devices/relay-3), so a refresh or browser back/forward restores the
 // same view instead of always landing on overview.
-const SECTIONS=['overview','devices','groups','audit','users','tokens','genclient','settings','relays','logs','profile'];
+const SECTIONS=['overview','devices','groups','ugroups','perms','audit','users','tokens','genclient','cfg-basic','cfg-db','cfg-security','cfg-push','relays','logs','profile'];
+const OLD_HASH={'settings':'cfg-basic'};
 function sectionAllowed(s){
   if(SECTIONS.indexOf(s)<0)return false;
-  if(s==='overview'||s==='users'||s==='settings'||s==='relays'||s==='groups')return !!(ME&&ME.is_admin);
+  if(['overview','users','ugroups','perms','relays','groups','cfg-basic','cfg-db','cfg-security','cfg-push'].indexOf(s)>=0)return !!(ME&&ME.is_admin);
   return true;
 }
 function parseHash(){
-  const m=(location.hash||'').match(/^#\/([a-z]+)(?:\/relay-(\d+))?$/);
+  const m=(location.hash||'').match(/^#\/([a-z-]+)(?:\/relay-(\d+))?$/);
+  if(m&&OLD_HASH[m[1]])m[1]=OLD_HASH[m[1]];
   if(!m||!sectionAllowed(m[1]))return {s:(ME&&ME.is_admin)?'overview':'devices',relay:null};
   // Relay detail moved to its own page in the console refresh; the
   // pre-refresh deep link #/devices/relay-N keeps working and is
@@ -3179,13 +3238,13 @@ function showSection(s,relay){
   setTopTitle(s);
   document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));
   const btn=document.querySelector('nav button[data-s="'+s+'"]');
-  if(btn)btn.classList.add('active');
+  if(btn){btn.classList.add('active');document.querySelectorAll('.nav-sub.open').forEach(x=>x.classList.remove('open'));document.querySelectorAll('nav button[data-parent].open').forEach(x=>{x.classList.remove('open');x.setAttribute('aria-expanded','false');});const sub=btn.closest('.nav-sub');if(sub){sub.classList.add('open');const par=document.querySelector('nav button[data-parent="'+sub.dataset.sub+'"]');if(par){par.classList.add('active','open');par.setAttribute('aria-expanded','true');}}}
   document.querySelectorAll('section').forEach(x=>x.classList.remove('active'));
   $('s-'+s).classList.add('active');
   if(s!=='relays')closeRelayDetail();
   if(s==='overview')loadOverview();
   if(s==='devices')loadDevices();
-  if(s==='groups')loadGroups();
+  if(s==='groups'||s==='ugroups'||s==='perms')loadGroups();
   if(s==='relays'){
     if(relay){ loadDevices().then(()=>{ const r=parseHash(); if(r.s==='relays'&&r.relay===relay&&RELAY_DETAIL_ID!==relay)showRelay(relay); }); }
     else{ closeRelayDetail(); loadDevices(); }
@@ -3193,7 +3252,7 @@ function showSection(s,relay){
   if(s==='logs'){ if(ME&&ME.is_admin){ loadOpLog(LOG_PAGE); loadLocks(); } loadPresence(PRES_PAGE); }
   if(s==='audit')loadAuditCurrent();
   if(s==='users')loadUsers(); if(s==='tokens')loadTokens();
-  if(s==='genclient'){loadGen();loadCfg();loadDl();} if(s==='settings')loadSettings();
+  if(s==='genclient'){loadGen();loadCfg();loadDl();} if(s.indexOf('cfg-')===0)loadSettings();
   if(s==='profile')loadMfa();
 }
 function routeFromHash(){
@@ -3223,9 +3282,16 @@ $('sb-collapse').onclick=()=>{
   try{localStorage.setItem('rdp-sb-collapsed',sbCollapsed?'1':'0');}catch(e){}
   applySbCollapsed();
 };
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+document.querySelectorAll('nav button[data-s]').forEach(b=>b.onclick=()=>{
   const h='#/'+b.dataset.s;
   if(location.hash===h)routeFromHash(); else location.hash=h;
+});
+document.querySelectorAll('nav button[data-parent]').forEach(b=>b.onclick=()=>{
+  const sub=document.querySelector('.nav-sub[data-sub="'+b.dataset.parent+'"]');
+  const rail=SB.classList.contains('collapsed')||window.innerWidth<=1080;
+  if(rail&&sub){const first=[...sub.querySelectorAll('button[data-s]')].find(x=>x.style.display!=='none'&&sectionAllowed(x.dataset.s));if(first){first.click();return;}}
+  const open=sub&&sub.classList.toggle('open');
+  b.classList.toggle('open',!!open);b.setAttribute('aria-expanded',open?'true':'false');
 });
 $('dev-refresh').onclick=()=>loadDevices();
 // Device list state: cached payload for client-side filters, a 30 s
@@ -3762,7 +3828,7 @@ const sbOverlay=$('sb-overlay');
 function closeDrawer(){SB.classList.remove('open');sbOverlay.classList.remove('show');}
 $('menu-btn').onclick=()=>{SB.classList.add('open');sbOverlay.classList.add('show');const f=SB.querySelector('nav button');if(f)f.focus();};
 sbOverlay.onclick=closeDrawer;
-document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',closeDrawer));
+document.querySelectorAll('nav button[data-s]').forEach(b=>b.addEventListener('click',closeDrawer));
 
 // ---- avatars ----
 // Preset ids mirror the server-side AVATAR_PRESETS list; each preset
@@ -4447,9 +4513,11 @@ async function gdel(i){
   if(!(await openConfirm(t('gen.delete_confirm').replace('{n}',(c.label||c.filename)),t('app.delete'),true)))return;
   const j=await api('/api/admin/gen-clients/'+c.id,{method:'DELETE'}); if(j.ok)loadGen(); else showToast(j.error||t('gen.delete_failed'),'err');
 }
+function setErr(v){document.querySelectorAll('.set-err').forEach(e=>e.textContent=v);}
+function setOk(v){document.querySelectorAll('.set-ok').forEach(e=>e.textContent=v);}
 async function loadSettings(){
-  let j; try{ j=await api('/api/admin/settings'); }catch(e){ if(e.message!=='unauth')$('set-err').textContent=t('set.load_fail'); return; }
-  if(!j.ok){ $('set-err').textContent=t('set.load_fail2')+(j.error||t('app.unknown_err')); return; }
+  let j; try{ j=await api('/api/admin/settings'); }catch(e){ if(e.message!=='unauth')setErr(t('set.load_fail')); return; }
+  if(!j.ok){ setErr(t('set.load_fail2')+(j.error||t('app.unknown_err'))); return; }
   $('set-host').value=j.settings.public_host||''; $('set-api').value=j.settings.api_url_override||'';
   $('set-mirror').value=j.settings.github_mirror||'';
   $('set-mirror-en').checked=!!j.settings.github_mirror_enabled;
@@ -4488,6 +4556,9 @@ async function loadSettings(){
   $('set-ntf-wcorp').value=S.notify_wecom_corp_id||''; $('set-ntf-wagent').value=S.notify_wecom_agent_id||'';
   $('set-ntf-wto').value=S.notify_wecom_touser||''; $('set-ntf-mpapp').value=S.notify_mp_app_id||'';
   $('set-ntf-mptpl').value=S.notify_mp_template_id||''; $('set-ntf-mpoid').value=S.notify_mp_openid||'';
+  const NTF_CONFIGURED={serverchan:!!S.notify_serverchan_key_set,dingtalk:!!S.notify_dingtalk_url_set,feishu:!!S.notify_feishu_url_set,'wecom-bot':!!S.notify_wecom_url_set,'wecom-app':!!(S.notify_wecom_corp_id&&S.notify_wecom_agent_id&&S.notify_wecom_secret_set),mp:!!(S.notify_mp_app_id&&S.notify_mp_secret_set&&S.notify_mp_template_id&&S.notify_mp_openid)};
+  for(const app of NTF_APPS){const el=$('set-ntf-'+app+'-en');if(!el)continue;const v=S['notify_'+app.replace(/-/g,'_')+'_enabled'];el.checked=(v===null||v===undefined)?!!NTF_CONFIGURED[app]:!!v;}
+  syncNtfApps();
   clearSettingsDirty();
   if(j.ports){const badge=(k,v)=>'<span class="port-badge">'+esc(t(k))+' <b class="mono">'+esc(String(v))+'</b></span>';
     let pl=badge('set.port_id',j.ports.rendezvous)+badge('set.port_nat',j.ports.nat_test)+badge('set.port_ws',j.ports.ws_rendezvous)+badge('set.port_relay',j.ports.relay)+badge('set.port_ws',j.ports.ws_relay)+badge('set.port_api',j.ports.api);
@@ -4500,24 +4571,24 @@ async function loadSettings(){
   loadDatabase();
 }
 async function saveSettings(){
-  const btnTop=$('set-save-top'); if(btnTop.disabled)return; btnTop.disabled=true;
-  $('set-ok').textContent=''; $('set-err').textContent='';
+  const btns=[...document.querySelectorAll('.set-save-btn')]; if(btns.some(b=>b.disabled))return; btns.forEach(b=>b.disabled=true);
+  setOk(''); setErr('');
   try{
     const numOrUndef=(id)=>{const v=$(id).value.trim();if(v==='')return undefined;const n=parseInt(v,10);return isNaN(n)?undefined:n;};
-    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,trust_proxy_headers:$('set-trustproxy').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value})});
-    if(j.ok){$('set-ok').textContent=t('set.saved');clearSettingsDirty();loadSettings();}else{$('set-err').textContent=j.error||t('app.failed');loadSettings();}
-  }catch(e){ if(e.message!=='unauth')$('set-err').textContent=t('app.network_err'); }
-  btnTop.disabled=false;
+    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,trust_proxy_headers:$('set-trustproxy').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_serverchan_enabled:$('set-ntf-serverchan-en').checked,notify_dingtalk_enabled:$('set-ntf-dingtalk-en').checked,notify_feishu_enabled:$('set-ntf-feishu-en').checked,notify_wecom_bot_enabled:$('set-ntf-wecom-bot-en').checked,notify_wecom_app_enabled:$('set-ntf-wecom-app-en').checked,notify_mp_enabled:$('set-ntf-mp-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value})});
+    if(j.ok){setOk(t('set.saved'));clearSettingsDirty();loadSettings();}else{setErr(j.error||t('app.failed'));loadSettings();}
+  }catch(e){ if(e.message!=='unauth')setErr(t('app.network_err')); }
+  btns.forEach(b=>b.disabled=false);
 }
 
 document.addEventListener('click',async e=>{
   if(!e.target||e.target.id!=='ntf-test')return;
   const btn=e.target; btn.disabled=true; const old=btn.textContent; btn.textContent=t('ntf.testing');
   try{
-    const j=await api('/api/admin/notify/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value})});
-    if(j.ok){$('set-ok').textContent=t('ntf.test_ok');$('set-err').textContent='';}
-    else{$('set-err').textContent=t('ntf.test_fail')+((j.results||[]).map(r=>r.channel+': '+r.detail).join('; ')||j.error||'');}
-  }catch(err){ if(err.message!=='unauth')$('set-err').textContent=t('app.network_err'); }
+    const j=await api('/api/admin/notify/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notify_serverchan_enabled:$('set-ntf-serverchan-en').checked,notify_dingtalk_enabled:$('set-ntf-dingtalk-en').checked,notify_feishu_enabled:$('set-ntf-feishu-en').checked,notify_wecom_bot_enabled:$('set-ntf-wecom-bot-en').checked,notify_wecom_app_enabled:$('set-ntf-wecom-app-en').checked,notify_mp_enabled:$('set-ntf-mp-en').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value})});
+    if(j.ok){setOk(t('ntf.test_ok'));setErr('');}
+    else{setErr(t('ntf.test_fail')+((j.results||[]).map(r=>r.channel+': '+r.detail).join('; ')||j.error||''));}
+  }catch(err){ if(err.message!=='unauth')setErr(t('app.network_err')); }
   btn.disabled=false; btn.textContent=old;
 });
 async function loadDatabase(){
@@ -4581,10 +4652,31 @@ $('db-rollback').onclick=async()=>{
   btn.disabled=false;
 };
 $('lock-view').onclick=()=>{location.hash='#/logs';setTimeout(()=>{const c=$('locks-card');if(c)c.scrollIntoView({behavior:'smooth'});},300);};
-$('set-save-top').onclick=saveSettings;
-function clearSettingsDirty(){const bar=$('set-savebar');if(bar)bar.classList.remove('dirty');}
-function markSettingsDirty(){const bar=$('set-savebar');if(bar)bar.classList.add('dirty');$('set-ok').textContent='';}
-document.querySelectorAll('#s-settings .card:first-child input, #s-settings .card:first-child select, #s-settings .card:first-child textarea').forEach(el=>{el.addEventListener('change',markSettingsDirty);el.addEventListener('input',markSettingsDirty);});
+document.querySelectorAll('.set-save-btn').forEach(b=>b.onclick=saveSettings);
+function clearSettingsDirty(){document.querySelectorAll('.set-savebar').forEach(bar=>bar.classList.remove('dirty'));}
+function markSettingsDirty(){document.querySelectorAll('.set-savebar').forEach(bar=>bar.classList.add('dirty'));setOk('');}
+document.querySelectorAll('#s-cfg-basic input, #s-cfg-basic select, #s-cfg-basic textarea, #s-cfg-security input, #s-cfg-security select, #s-cfg-security textarea, #s-cfg-push input, #s-cfg-push select, #s-cfg-push textarea').forEach(el=>{if(el.id==='tpl-ver'||el.id==='upd-prerelease')return;el.addEventListener('change',markSettingsDirty);el.addEventListener('input',markSettingsDirty);});
+// v1.0.9: per-app notification switches. Master off greys every app
+// switch and collapses its module; clicking one only toasts and must
+// not flip the app state (capture-phase intercept + change rollback).
+const NTF_APPS=['serverchan','dingtalk','feishu','wecom-bot','wecom-app','mp'];
+function syncNtfApps(){
+  const master=$('set-ntf-en').checked;
+  document.querySelectorAll('.ntf-app').forEach(card=>{
+    const en=card.querySelector('.ntf-app-en');
+    card.classList.toggle('master-off',!master);
+    card.classList.toggle('off',!master||!(en&&en.checked));
+    if(en)en.setAttribute('aria-disabled',master?'false':'true');
+  });
+}
+$('set-ntf-en').addEventListener('change',syncNtfApps);
+document.querySelectorAll('.ntf-app-en').forEach(en=>{
+  en.addEventListener('change',()=>{if(!$('set-ntf-en').checked){en.checked=!en.checked;syncNtfApps();return;}syncNtfApps();});
+});
+document.addEventListener('click',e=>{
+  const sw=e.target.closest?e.target.closest('.ntf-app-switch'):null;
+  if(sw&&!$('set-ntf-en').checked){e.preventDefault();e.stopImmediatePropagation();showToast(t('ntf.not_enabled'),'err');}
+},true);
 let tplTimer=null, tplLastBytes=0, tplLastTime=0, tplSpeed=0;
 function fmtMB(n){return (n/1048576).toFixed(2)+' MB';}
 function fmtSpeed(bps){return bps>=1048576?(bps/1048576).toFixed(2)+' MB/s':(bps/1024).toFixed(0)+' KB/s';}
@@ -4725,7 +4817,7 @@ async function waitForServer(n,oldVer){
 }
 if(sessionStorage.getItem('upd-just-restarted')){
   sessionStorage.removeItem('upd-just-restarted');
-  document.querySelector('nav button[data-s="settings"]').click();
+  location.hash='#/cfg-basic';
 }
 init();
 </script>
