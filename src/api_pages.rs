@@ -524,7 +524,7 @@ const I18N={zh:{
 'ov.load_fail':'概览加载失败，请刷新重试','ov.load_fail2':'概览加载失败：',
 'dev.title':'设备','dev.refresh':'刷新','dev.updated':'更新于 ',
 'dev.empty':'暂无设备。','dev.id':'设备 ID',
-'dev.status':'状态','dev.hostname':'主机名','dev.os':'系统','dev.owner':'所属用户',
+'dev.status':'状态','dev.hostname':'主机名','dev.os':'系统','dev.owner':'所属用户','dev.remark':'备注','dev.remark_title':'修改备注','dev.remark_click':'点击添加',
 'dev.version':'版本','dev.last_seen':'最近在线','dev.last_relay':'最近使用的中继','dev.online':'● 在线','dev.offline':'● 离线',
 'dev.unbound':'未绑定','dev.manual':'手动','dev.owner_click':'点击修改','dev.owner_title':'修改所属用户','dev.save':'保存','dev.filter_all':'全部','dev.filter_online':'在线','dev.filter_offline':'离线','dev.filter_unbound':'未绑定','dev.stale':'数据可能过期','dev.show_details':'详情','dev.hide_details':'收起',
 'usr.title':'用户管理','usr.username':'用户名','usr.role':'角色','usr.status':'状态',
@@ -577,7 +577,7 @@ const I18N={zh:{
 'set.allowreg_note':'关闭后仅管理员可建号；公网部署建议关闭。',
 'set.allowrc':'允许远程修改配置（通过心跳下发到所有客户端）',
 'set.allowrc_note':'开启后控制端可改被控端密码与配置，仅限自有设备开启。',
-'set.mustlogin':'必须登录（所有客户端必须登录后才能连接）',
+'set.mustlogin':'必须登录（所有客户端必须登录后才能连接）','set.trust_proxy':'信任反向代理转发头（按 X-Forwarded-For 取来源 IP）','set.trust_proxy_note':'仅在控制台经 WAF / 反向代理访问时开启；开启后控制台端口只允许反向代理连接，不要直接暴露。',
 'set.mustlogin_note':'开启后未登录的客户端无法连接；纯 ID+Key 部署请勿开启。',
 'set.save':'保存设置','set.unsaved':'有未保存更改','set.saved':'已保存','set.load_fail':'加载设置失败，请刷新重试',
 'set.load_fail2':'加载设置失败：','set.ports_title':'监听端口','set.port_id':'ID/中继','set.port_nat':'NAT','set.port_ws':'WebSocket','set.port_relay':'中继','set.port_api':'API','set.port_console':'控制台','set.port_https':'HTTPS 已启用',
@@ -757,7 +757,7 @@ const I18N={zh:{
 'dev.title':'Devices','dev.refresh':'Refresh','dev.updated':'Updated at ',
 'dev.empty':'No devices yet.',
 'dev.id':'Device ID','dev.status':'Status','dev.hostname':'Hostname','dev.os':'OS',
-'dev.owner':'Owner','dev.version':'Version','dev.last_seen':'Last seen','dev.last_relay':'Last relay used','dev.online':'● Online',
+'dev.owner':'Owner','dev.remark':'Remark','dev.remark_title':'Edit Remark','dev.remark_click':'Click to add','dev.version':'Version','dev.last_seen':'Last seen','dev.last_relay':'Last relay used','dev.online':'● Online',
 'dev.offline':'● Offline','dev.unbound':'Unbound','dev.manual':'Manual','dev.owner_click':'Click to edit','dev.owner_title':'Change Owner','dev.save':'Save','dev.filter_all':'All','dev.filter_online':'Online','dev.filter_offline':'Offline','dev.filter_unbound':'Unbound','dev.stale':'Data may be stale','dev.show_details':'Details','dev.hide_details':'Hide',
 'usr.title':'User Management','usr.username':'Username','usr.role':'Role','usr.status':'Status',
 'usr.created':'Registered','usr.actions':'Actions','usr.admin':'Admin','usr.regular':'Regular',
@@ -810,7 +810,7 @@ const I18N={zh:{
 'set.allowreg_note':'When off, only admins can create accounts; recommended off for public deployments.',
 'set.allowrc':'Allow remote configuration changes (pushed to all clients via heartbeat)',
 'set.allowrc_note':'When on, controllers can change the controlled side’s password and settings; only enable on your own devices.',
-'set.mustlogin':'Require login (all clients must log in before connecting)',
+'set.mustlogin':'Require login (all clients must log in before connecting)','set.trust_proxy':'Trust reverse-proxy forwarding headers (source IP from X-Forwarded-For)','set.trust_proxy_note':'Only enable when the console is reached through a WAF / reverse proxy; once on, the console port must only accept connections from that proxy.',
 'set.mustlogin_note':'When on, clients that are not logged in cannot connect; do not enable on ID+key-only deployments.',
 'set.save':'Save Settings','set.unsaved':'Unsaved changes','set.saved':'Saved','set.load_fail':'Failed to load settings. Refresh and retry.',
 'set.load_fail2':'Failed to load settings: ','set.ports_title':'Listening Ports','set.port_id':'ID/Relay','set.port_nat':'NAT','set.port_ws':'WebSocket','set.port_relay':'Relay','set.port_api':'API','set.port_console':'Console','set.port_https':'HTTPS on',
@@ -2668,7 +2668,7 @@ var qrcode = function() {
 <aside class="sidebar" id="sidebar">
 <div class="sb-brand"><img class="sb-logo" src="/logo.png" alt="" aria-hidden="true"><h1 data-i18n="app.title">VantDesk 服务控制台</h1></div>
 <nav aria-label="主导航" data-i18n-aria="nav.label">
-<button data-s="overview" class="active" title="概览" data-i18n-title="nav.overview"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></span><span class="nav-label" data-i18n="nav.overview">概览</span></button>
+<button data-s="overview" class="adminonly active" title="概览" data-i18n-title="nav.overview"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></span><span class="nav-label" data-i18n="nav.overview">概览</span></button>
 <div class="nav-group-label" data-i18n="nav.g_devices">设备与审计</div>
 <button data-s="devices" title="设备" data-i18n-title="nav.devices"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="9" rx="1"/><path d="M6 14h4M8 11v3"/></svg></span><span class="nav-label" data-i18n="nav.devices">设备</span></button>
 <button data-s="groups" class="adminonly" title="设备分组" data-i18n-title="nav.groups"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="1.8" width="5.4" height="5.4" rx="1"/><rect x="8.8" y="1.8" width="5.4" height="5.4" rx="1"/><rect x="1.8" y="8.8" width="5.4" height="5.4" rx="1"/><rect x="8.8" y="8.8" width="5.4" height="5.4" rx="1"/></svg></span><span class="nav-label" data-i18n="nav.groups">设备分组</span></button>
@@ -2681,7 +2681,7 @@ var qrcode = function() {
 <button data-s="settings" class="adminonly" title="服务器设置" data-i18n-title="nav.settings"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4.2 4.2l1.4 1.4M10.4 10.4l1.4 1.4M11.8 4.2l-1.4 1.4M5.6 10.4l-1.4 1.4"/></svg></span><span class="nav-label" data-i18n="nav.settings">服务器设置</span></button>
 <button data-s="tokens" title="API key" data-i18n-title="nav.tokens"><span class="nav-ic" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="8" r="3"/><path d="M8.5 8H14M11.5 8v2.5M14 8v1.8"/></svg></span><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.7</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.8</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2719,6 +2719,16 @@ var qrcode = function() {
 <select id="dev-owner-select" name="username"></select>
 <div class="err" id="dev-owner-err"></div>
 <p style="display:flex;gap:8px;justify-content:flex-end;margin:12px 0 0"><button type="button" class="ghost" id="dev-owner-cancel" data-i18n="app.cancel">取消</button><button type="submit" id="dev-owner-save" data-i18n="dev.save">保存</button></p>
+</form>
+</dialog>
+<dialog id="dev-remark-dialog" aria-labelledby="dev-remark-title" style="max-width:420px;width:92vw">
+<h2 id="dev-remark-title" style="margin-top:0" data-i18n="dev.remark_title">修改备注</h2>
+<p class="muted" id="dev-remark-device" style="margin:0"></p>
+<form id="dev-remark-form" method="post">
+<label for="dev-remark-input" data-i18n="dev.remark">备注</label>
+<input id="dev-remark-input" maxlength="100">
+<div class="err" id="dev-remark-err"></div>
+<p style="display:flex;gap:8px;justify-content:flex-end;margin:12px 0 0"><button type="button" class="ghost" id="dev-remark-cancel" data-i18n="app.cancel">取消</button><button type="submit" id="dev-remark-save" data-i18n="dev.save">保存</button></p>
 </form>
 </dialog>
 <dialog id="cfg-qr-dialog" closedby="any" aria-labelledby="cfg-qr-title" style="max-width:360px;width:92vw;text-align:center">
@@ -2922,6 +2932,8 @@ var qrcode = function() {
 <p class="muted" data-i18n="set.allowrc_note">开启后控制端可改被控端密码与配置，仅限自有设备开启。</p></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-mustlogin"> <span data-i18n="set.mustlogin">必须登录（所有客户端必须登录后才能连接）</span></label>
 <p class="muted" data-i18n="set.mustlogin_note">开启后未登录的客户端无法连接；纯 ID+Key 部署请勿开启。</p></div>
+<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-trustproxy"> <span data-i18n="set.trust_proxy">信任反向代理转发头（按 X-Forwarded-For 取来源 IP）</span></label>
+<p class="muted" data-i18n="set.trust_proxy_note">仅在控制台经 WAF / 反向代理访问时开启；开启后控制台端口只允许反向代理连接，不要直接暴露。</p></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-mfareq"> <span data-i18n="mfa.set_required">强制开启 MFA（所有用户须绑定验证器）</span></label></div>
 <h2 style="margin-top:20px" data-i18n="lset.title">登录失败锁定</h2>
 <p class="lock-note" data-i18n="lset.note">锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。</p>
@@ -3122,7 +3134,7 @@ async function init(){
   $('who').textContent=ME.username+(ME.is_admin?t('app.who_admin'):'');
   renderWhoAvatar();
   if(!ME.is_admin){document.querySelectorAll('.adminonly').forEach(e=>e.style.display='none');}
-  loadOverview(); loadDevices();
+  if(ME.is_admin)loadOverview(); loadDevices();
   if(ME.mfa_required&&!ME.mfa_enabled&&!location.hash)location.hash='#/profile';
   window.addEventListener('hashchange',routeFromHash);
   routeFromHash();
@@ -3151,12 +3163,12 @@ window.__onLangChange=()=>{
 const SECTIONS=['overview','devices','groups','audit','users','tokens','genclient','settings','relays','logs','profile'];
 function sectionAllowed(s){
   if(SECTIONS.indexOf(s)<0)return false;
-  if(s==='users'||s==='settings'||s==='relays'||s==='groups')return !!(ME&&ME.is_admin);
+  if(s==='overview'||s==='users'||s==='settings'||s==='relays'||s==='groups')return !!(ME&&ME.is_admin);
   return true;
 }
 function parseHash(){
   const m=(location.hash||'').match(/^#\/([a-z]+)(?:\/relay-(\d+))?$/);
-  if(!m||!sectionAllowed(m[1]))return {s:'overview',relay:null};
+  if(!m||!sectionAllowed(m[1]))return {s:(ME&&ME.is_admin)?'overview':'devices',relay:null};
   // Relay detail moved to its own page in the console refresh; the
   // pre-refresh deep link #/devices/relay-N keeps working and is
   // canonicalized to #/relays/relay-N by routeFromHash.
@@ -3238,10 +3250,10 @@ function renderDevices(){
   syncDevGroupControls();
   if(!list.length){$('dev-list').innerHTML='<p class="muted">'+t('dev.empty')+'</p>';return;}
   const admin=!!(ME&&ME.is_admin);
-  const headers=admin?['',t('dev.id'),t('dev.status'),t('dev.hostname'),t('dev.os'),t('dev.owner'),t('dev.group'),t('dev.version'),t('dev.last_seen'),t('dev.last_relay')]:[t('dev.id'),t('dev.status'),t('dev.hostname'),t('dev.os'),t('dev.owner'),t('dev.group'),t('dev.version'),t('dev.last_seen'),t('dev.last_relay')];
-  const cols=admin?'<colgroup><col style="width:4%"><col style="width:10%"><col style="width:7%"><col style="width:12%"><col style="width:14%"><col style="width:12%"><col style="width:10%"><col style="width:6%"><col style="width:13%"><col style="width:12%"></colgroup>':'<colgroup><col style="width:11%"><col style="width:8%"><col style="width:13%"><col style="width:15%"><col style="width:13%"><col style="width:10%"><col style="width:7%"><col style="width:13%"><col style="width:10%"></colgroup>';
+  const headers=admin?['',t('dev.id'),t('dev.status'),t('dev.hostname'),t('dev.remark'),t('dev.os'),t('dev.owner'),t('dev.group'),t('dev.version'),t('dev.last_seen'),t('dev.last_relay')]:[t('dev.id'),t('dev.status'),t('dev.hostname'),t('dev.remark'),t('dev.os'),t('dev.owner'),t('dev.group'),t('dev.version'),t('dev.last_seen'),t('dev.last_relay')];
+  const cols=admin?'<colgroup><col style="width:3%"><col style="width:9%"><col style="width:6%"><col style="width:11%"><col style="width:11%"><col style="width:12%"><col style="width:11%"><col style="width:9%"><col style="width:6%"><col style="width:12%"><col style="width:10%"></colgroup>':'<colgroup><col style="width:10%"><col style="width:7%"><col style="width:12%"><col style="width:12%"><col style="width:13%"><col style="width:12%"><col style="width:9%"><col style="width:6%"><col style="width:12%"><col style="width:7%"></colgroup>';
   $('dev-list').innerHTML=totalLine(list.length)+tableOpen(t('dev.title'),headers,920,'',cols)+
-    list.map((d,i)=>`<tr>${admin?'<td><input type="checkbox" class="dev-check" data-i="'+i+'"'+(DEV_SELECTED.has(d.device_id+'|'+d.uuid)?' checked':'')+' aria-label="'+esc(d.device_id)+'"></td>':''}<td class="mono">${esc(d.device_id)}</td><td>${devIsOnline(d,j.now)?'<span class="pill on">'+t('dev.online')+'</span>':'<span class="pill off">'+t('dev.offline')+'</span>'}</td><td class="trunc" title="${esc(d.hostname||'-')}">${esc(d.hostname||'-')}</td><td class="trunc" title="${esc(d.os||'-')}">${d.os?'<span class="os-chip">'+esc(d.os)+'</span>':'-'}</td>${devOwnerCell(d,i,admin)}<td class="trunc" title="${esc(d.group_name||t('dev.ungrouped'))}">${d.group_name?esc(d.group_name):'<span class=muted>'+t('dev.ungrouped')+'</span>'}</td><td class="mono">${esc(d.version||'-')}</td><td class="trunc" title="${esc(d.last_seen?fmtTime(d.last_seen):'-')}">${d.last_seen?fmtTime(d.last_seen):'-'}</td><td class="trunc mono" title="${esc(d.last_relay||'-')}">${esc(d.last_relay||'-')}</td></tr>`).join('')+TABLE_CLOSE;
+    list.map((d,i)=>`<tr>${admin?'<td><input type="checkbox" class="dev-check" data-i="'+i+'"'+(DEV_SELECTED.has(d.device_id+'|'+d.uuid)?' checked':'')+' aria-label="'+esc(d.device_id)+'"></td>':''}<td class="mono">${esc(d.device_id)}</td><td>${devIsOnline(d,j.now)?'<span class="pill on">'+t('dev.online')+'</span>':'<span class="pill off">'+t('dev.offline')+'</span>'}</td><td class="trunc" title="${esc(d.hostname||'-')}">${esc(d.hostname||'-')}</td><td><button type="button" class="linkbtn" title="${t('dev.remark_title')}" onclick="openDevRemark(${i})">${d.remark?esc(d.remark):t('dev.remark_click')}</button></td><td class="trunc" title="${esc(d.os||'-')}">${d.os?'<span class="os-chip">'+esc(d.os)+'</span>':'-'}</td>${devOwnerCell(d,i,admin)}<td class="trunc" title="${esc(d.group_name||t('dev.ungrouped'))}">${d.group_name?esc(d.group_name):'<span class=muted>'+t('dev.ungrouped')+'</span>'}</td><td class="mono">${esc(d.version||'-')}</td><td class="trunc" title="${esc(d.last_seen?fmtTime(d.last_seen):'-')}">${d.last_seen?fmtTime(d.last_seen):'-'}</td><td class="trunc mono" title="${esc(d.last_relay||'-')}">${esc(d.last_relay||'-')}</td></tr>`).join('')+TABLE_CLOSE;
   document.querySelectorAll('.dev-check').forEach(c=>c.onchange=()=>{
     const d=DEV_RENDERED[parseInt(c.dataset.i,10)]; if(!d)return;
     const k=d.device_id+'|'+d.uuid;
@@ -3285,6 +3297,28 @@ $('dev-owner-form').addEventListener('submit',async e=>{
     if(j.ok){ $('dev-owner-dialog').close(); showToast(t('set.saved'),'ok'); loadDevices(); }
     else $('dev-owner-err').textContent=j.error||t('app.op_failed');
   }catch(err){ if(err.message!=='unauth')$('dev-owner-err').textContent=t('app.network_err'); }
+  btn.disabled=false;
+});
+let DEV_REMARK_TARGET=null;
+function openDevRemark(i){
+  const d=DEV_RENDERED[i]; if(!d)return;
+  DEV_REMARK_TARGET=d;
+  $('dev-remark-device').textContent=(d.hostname?d.hostname+' · ':'')+d.device_id;
+  $('dev-remark-err').textContent='';
+  $('dev-remark-input').value=d.remark||'';
+  $('dev-remark-dialog').showModal();
+  $('dev-remark-input').focus();
+}
+$('dev-remark-cancel').onclick=()=>$('dev-remark-dialog').close();
+$('dev-remark-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const d=DEV_REMARK_TARGET; if(!d)return;
+  const btn=$('dev-remark-save'); if(btn.disabled)return; btn.disabled=true;
+  try{
+    const j=await api('/api/devices/remark',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_id:d.device_id,uuid:d.uuid,remark:$('dev-remark-input').value})});
+    if(j.ok){ $('dev-remark-dialog').close(); showToast(t('set.saved'),'ok'); loadDevices(); }
+    else $('dev-remark-err').textContent=j.error||t('app.op_failed');
+  }catch(err){ if(err.message!=='unauth')$('dev-remark-err').textContent=t('app.network_err'); }
   btn.disabled=false;
 });
 function syncDevDetailsToggle(){
@@ -4422,6 +4456,7 @@ async function loadSettings(){
   $('set-allowreg').checked=j.settings.allow_register!==false;
   $('set-allowrc').checked=!!j.settings.allow_remote_config;
   $('set-mustlogin').checked=!!j.settings.must_login;
+  $('set-trustproxy').checked=!!j.settings.trust_proxy_headers;
   $('set-mfareq').checked=!!j.settings.mfa_required;
   $('set-lock-strategy').value=j.settings.lock_strategy||'ip_first';
   $('set-lock-ip-en').checked=j.settings.lock_ip_enabled!==false;
@@ -4469,7 +4504,7 @@ async function saveSettings(){
   $('set-ok').textContent=''; $('set-err').textContent='';
   try{
     const numOrUndef=(id)=>{const v=$(id).value.trim();if(v==='')return undefined;const n=parseInt(v,10);return isNaN(n)?undefined:n;};
-    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value})});
+    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,trust_proxy_headers:$('set-trustproxy').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value})});
     if(j.ok){$('set-ok').textContent=t('set.saved');clearSettingsDirty();loadSettings();}else{$('set-err').textContent=j.error||t('app.failed');loadSettings();}
   }catch(e){ if(e.message!=='unauth')$('set-err').textContent=t('app.network_err'); }
   btnTop.disabled=false;

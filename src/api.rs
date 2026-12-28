@@ -54,6 +54,9 @@ pub struct ApiState {
     /// Cached effective lockout config (settings over env defaults),
     /// refreshed at most every LOCK_CFG_TTL and on settings save.
     lock_cfg: std::sync::Mutex<Option<(std::time::Instant, LockCfg)>>,
+    /// Cached `trust_proxy_headers` setting (issue #32), refreshed
+    /// at most every LOCK_CFG_TTL and on settings save.
+    trust_proxy: std::sync::Mutex<Option<(std::time::Instant, bool)>>,
     /// Cached latest-release data for /api/client-downloads:
     /// (fetched_at, version, platforms). The GitHub API allows only 60
     /// unauthenticated requests per hour per shared IP, and the console
@@ -89,7 +92,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.7";
+const PRO_VERSION: &str = "1.0.8";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -1077,7 +1080,7 @@ async fn init_db(path: &str) -> Result<crate::db::DbPool, String> {
         "create table if not exists client_tokens(token text primary key, username text not null, device_id text not null default '', uuid text not null default '', created_at integer not null)",
         "create table if not exists oidc_codes(code text primary key, device_id text not null, uuid text not null, username text, created_at integer not null)",
         "create table if not exists api_tokens(id integer primary key autoincrement, username text not null, name text not null, token_hash text not null, created_at integer not null, last_used_at integer)",
-        "create table if not exists devices(device_id text not null, uuid text not null, username text, hostname text not null default '', os text not null default '', os_username text not null default '', version text not null default '', last_seen integer not null, sysinfo text not null default '', last_relay text not null default '', last_relay_at integer not null default 0, conns text not null default '[]', conns_updated_at integer not null default 0, owner_source text not null default 'auto', primary key(device_id, uuid))",
+        "create table if not exists devices(device_id text not null, uuid text not null, username text, hostname text not null default '', os text not null default '', os_username text not null default '', version text not null default '', last_seen integer not null, sysinfo text not null default '', last_relay text not null default '', last_relay_at integer not null default 0, conns text not null default '[]', conns_updated_at integer not null default 0, owner_source text not null default 'auto', remark text not null default '', primary key(device_id, uuid))",
         "create table if not exists settings(key text primary key, value text not null)",
         "create table if not exists gen_clients(id integer primary key autoincrement, filename text not null, token text not null, label text not null default '', created_by text not null, created_at integer not null)",
         "create table if not exists ab_store(username text primary key, data text not null)",
@@ -1267,6 +1270,18 @@ async fn init_db(path: &str) -> Result<crate::db::DbPool, String> {
         "alter table users add column source text not null default 'local'",
         "create table if not exists sso_states(state text primary key, nonce text not null, verifier text not null, kind text not null, oidc_code text not null default '', created_at integer not null)",
     ] {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
+            let msg = e.to_string();
+            if !crate::db::is_duplicate_column(&msg) {
+                return Err(msg);
+            }
+        }
+    }
+    // v1.0.8: admin/owner-set device remark (issue #30). Stored in
+    // its own column: hostname is overwritten by every sysinfo
+    // report, so a remark kept there would not survive. Same
+    // duplicate-column tolerance as the migrations above.
+    for s in ["alter table devices add column remark text not null default ''"] {
         if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
             if !crate::db::is_duplicate_column(&msg) {
@@ -2098,6 +2113,31 @@ async fn latest_presence_event(pool: &crate::db::DbPool, device_id: &str) -> Opt
     }
 }
 
+/// Push label for one device (issue #30): the remark when set
+/// (with the hostname alongside), else the hostname, else empty.
+async fn device_push_label(pool: &crate::db::DbPool, device_id: &str) -> String {
+    let row = crate::db::query(
+        "select remark, hostname from devices where device_id=? order by last_seen desc limit 1",
+    )
+    .bind(device_id)
+    .fetch_optional(pool)
+    .await;
+    if let Ok(Some(r)) = row {
+        let remark = r.try_get::<String, _>("remark").unwrap_or_default();
+        let hostname = r.try_get::<String, _>("hostname").unwrap_or_default();
+        if !remark.trim().is_empty() {
+            if hostname.trim().is_empty() {
+                return format!("\n备注：{}", remark.trim());
+            }
+            return format!("\n备注：{}（{}）", remark.trim(), hostname.trim());
+        }
+        if !hostname.trim().is_empty() {
+            return format!("\n主机名：{}", hostname.trim());
+        }
+    }
+    String::new()
+}
+
 async fn insert_presence(pool: &crate::db::DbPool, device_id: &str, username: &str, event: &str, ts: i64) {
     let _ = crate::db::query(
         "insert into device_presence(device_id, username, event, ts) values(?, ?, ?, ?)",
@@ -2117,7 +2157,7 @@ async fn insert_presence(pool: &crate::db::DbPool, device_id: &str, username: &s
             } else {
                 "VantDesk 设备下线".into()
             },
-            format!("设备 ID：{device_id}\n所属账号：{username}"),
+            format!("设备 ID：{device_id}{}\n所属账号：{username}", device_push_label(pool, device_id).await),
         );
     }
 }
@@ -2238,7 +2278,7 @@ async fn heartbeat(
                 st.pool.clone(),
                 "new_device",
                 "VantDesk 新设备".into(),
-                format!("设备 ID：{device_id}"),
+                format!("设备 ID：{device_id}{}", device_push_label(&st.pool, &device_id).await),
             );
         }
         // v43: record the live-connection list and reap sessions the
@@ -4930,13 +4970,13 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
     };
     let rows = if u.is_admin {
         crate::db::query(
-            "select d.device_id, d.uuid, d.username, d.owner_source, d.hostname, d.os, d.version, d.last_seen, d.last_relay, d.last_relay_at, d.group_id, g.name as group_name from devices d left join device_groups g on g.id=d.group_id order by d.last_seen desc",
+            "select d.device_id, d.uuid, d.username, d.owner_source, d.hostname, d.remark, d.os, d.version, d.last_seen, d.last_relay, d.last_relay_at, d.group_id, g.name as group_name from devices d left join device_groups g on g.id=d.group_id order by d.last_seen desc",
         )
         .fetch_all(&st.pool)
         .await
     } else {
         crate::db::query(
-            "select d.device_id, d.uuid, d.username, d.owner_source, d.hostname, d.os, d.version, d.last_seen, d.last_relay, d.last_relay_at, d.group_id, g.name as group_name from devices d left join device_groups g on g.id=d.group_id where d.username=? order by d.last_seen desc",
+            "select d.device_id, d.uuid, d.username, d.owner_source, d.hostname, d.remark, d.os, d.version, d.last_seen, d.last_relay, d.last_relay_at, d.group_id, g.name as group_name from devices d left join device_groups g on g.id=d.group_id where d.username=? order by d.last_seen desc",
         )
         .bind(&u.username)
         .fetch_all(&st.pool)
@@ -4955,6 +4995,7 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
                 "username": r.try_get::<Option<String>, _>("username").ok().flatten(),
                 "owner_source": r.try_get::<String, _>("owner_source").unwrap_or_else(|_| "auto".to_string()),
                 "hostname": r.try_get::<String, _>("hostname").unwrap_or_default(),
+                "remark": r.try_get::<String, _>("remark").unwrap_or_default(),
                 "os": r.try_get::<String, _>("os").unwrap_or_default(),
                 "version": r.try_get::<String, _>("version").unwrap_or_default(),
                 "last_seen": r.try_get::<i64, _>("last_seen").unwrap_or(0),
@@ -5005,6 +5046,63 @@ async fn devices_list(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
     )
 }
 
+
+/// Console: set/clear one device's remark (issue #30). Admins may
+/// edit any device; other users only devices bound to themselves.
+async fn device_remark(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    let v = parse_body(&body);
+    let device_id = sfield(&v, "device_id");
+    let uuid = sfield(&v, "uuid");
+    let remark = sfield(&v, "remark").trim().to_string();
+    if device_id.is_empty() || uuid.is_empty() {
+        return err_resp(StatusCode::BAD_REQUEST, "参数错误");
+    }
+    if remark.chars().count() > 100 {
+        return err_resp(StatusCode::BAD_REQUEST, "备注过长（最多 100 字）");
+    }
+    let r = if u.is_admin {
+        crate::db::query("update devices set remark=? where device_id=? and uuid=?")
+            .bind(&remark)
+            .bind(&device_id)
+            .bind(&uuid)
+            .execute(&st.pool)
+            .await
+    } else {
+        crate::db::query(
+            "update devices set remark=? where device_id=? and uuid=? and username=?",
+        )
+        .bind(&remark)
+        .bind(&device_id)
+        .bind(&uuid)
+        .bind(&u.username)
+        .execute(&st.pool)
+        .await
+    };
+    match r {
+        Ok(res) if res.rows_affected() > 0 => {
+            log_op(
+                &st,
+                &u.username,
+                &addr.ip().to_string(),
+                "device_remark",
+                &format!("{device_id} -> {remark}"),
+            )
+            .await;
+            jresp(StatusCode::OK, json!({ "ok": true }))
+        }
+        Ok(_) => err_resp(StatusCode::NOT_FOUND, "设备不存在"),
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
 
 // --------------------- manual device binding (v50.1) ---------------------
 // An admin can bind a device row to an account by hand (console
@@ -7429,6 +7527,69 @@ async fn tokens_delete(
     }
 }
 
+/// First parseable IP in a forwarding header value (issue #32):
+/// X-Forwarded-For is a comma list, the original client is first.
+fn forwarded_ip(xff: Option<&str>, x_real: Option<&str>) -> Option<IpAddr> {
+    for cand in [xff, x_real] {
+        if let Some(v) = cand {
+            for part in v.split(',') {
+                let part = part.trim().trim_matches(|c| c == '[' || c == ']');
+                if let Ok(ip) = part.parse::<IpAddr>() {
+                    return Some(match ip {
+                        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+                            Some(v4) => IpAddr::V4(v4),
+                            None => ip,
+                        },
+                        _ => ip,
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn trust_proxy_enabled(st: &ApiState) -> bool {
+    if let Ok(cache) = st.trust_proxy.lock() {
+        if let Some((at, on)) = &*cache {
+            if at.elapsed() < LOCK_CFG_TTL {
+                return *on;
+            }
+        }
+    }
+    let on = get_setting(&st.pool, "trust_proxy_headers").await == "1";
+    if let Ok(mut cache) = st.trust_proxy.lock() {
+        *cache = Some((std::time::Instant::now(), on));
+    }
+    on
+}
+
+/// Issue #32: behind a WAF/reverse proxy every request's TCP peer
+/// is the proxy, so logs, pushes and lockout all see the proxy IP.
+/// With the admin switch on (default off), rewrite the ConnectInfo
+/// address from X-Forwarded-For (fallback X-Real-IP) so every
+/// handler downstream — op log, AuthGuard, notify, api_call_log —
+/// uses the real source. Off (default) keeps the TCP peer only:
+/// forwarding headers are attacker-controlled on a direct listener.
+async fn client_ip_middleware<B>(
+    mut req: axum::http::Request<B>,
+    next: axum::middleware::Next<B>,
+) -> Response {
+    let st = req.extensions().get::<Arc<ApiState>>().cloned();
+    if let Some(st) = st {
+        if trust_proxy_enabled(&st).await {
+            let xff = req.headers().get("x-forwarded-for").and_then(|v| v.to_str().ok());
+            let x_real = req.headers().get("x-real-ip").and_then(|v| v.to_str().ok());
+            if let Some(ip) = forwarded_ip(xff, x_real) {
+                if let Some(ci) = req.extensions_mut().get_mut::<ConnectInfo<SocketAddr>>() {
+                    ci.0 = SocketAddr::new(ip, ci.0.port());
+                }
+            }
+        }
+    }
+    next.run(req).await
+}
+
 /// Records one api_call_log row per request authenticated with an
 /// rdt_ API key. Mounted on both router planes (public + console),
 /// so the --assign CLI endpoint is covered too. Only keys that
@@ -7766,6 +7927,7 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
     // the json! recursion limit.
     if let Some(settings) = body.get_mut("settings").and_then(|v| v.as_object_mut()) {
         settings.insert("github_mirror_enabled".into(), json!(mirror_on));
+        settings.insert("trust_proxy_headers".into(), json!(get_setting(&st.pool, "trust_proxy_headers").await == "1"));
         // Notify secrets are never echoed; only *_set flags.
         settings.insert("notify_enabled".into(), json!(get_setting(&st.pool, "notify_enabled").await == "1"));
         settings.insert("notify_event_login".into(), json!(get_setting(&st.pool, "notify_event_login").await != "0"));
@@ -8007,8 +8169,16 @@ async fn settings_post(
             }
         }
     }
+    if let Some(b) = v.get("trust_proxy_headers").and_then(|x| x.as_bool()) {
+        if let Err(e) = set_setting(&st.pool, "trust_proxy_headers", if b { "1" } else { "0" }).await {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+        }
+    }
     // Saved lock settings take effect immediately, not at TTL expiry.
     if let Ok(mut cache) = st.lock_cfg.lock() {
+        *cache = None;
+    }
+    if let Ok(mut cache) = st.trust_proxy.lock() {
         *cache = None;
     }
     cleanup_op_log(&st).await;
@@ -12778,6 +12948,7 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
             .route("/api/admin/users/:name/password", post(admin_user_password))
             .route("/api/admin/users/:name/:action", post(admin_user_action))
             .route("/api/devices", get(devices_list))
+            .route("/api/devices/remark", post(device_remark))
             .route("/api/admin/devices/owner", post(admin_device_owner))
             .route("/api/admin/groups", get(groups_overview))
             .route("/api/admin/device-groups", post(device_group_create))
@@ -12832,6 +13003,7 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
     // Extension is applied last so it runs first and the middleware
     // can read the state from the request extensions.
     r.layer(axum::middleware::from_fn(api_call_middleware))
+        .layer(axum::middleware::from_fn(client_ip_middleware))
         .layer(Extension(state))
 }
 
@@ -13112,6 +13284,7 @@ pub fn run(
             upd_job: std::sync::Mutex::new(UpdJob::default()),
             guard: std::sync::Mutex::new(AuthGuard::default()),
             lock_cfg: std::sync::Mutex::new(None),
+            trust_proxy: std::sync::Mutex::new(None),
             dl_cache: std::sync::Mutex::new(None),
             reg_challenges: std::sync::Mutex::new(HashMap::new()),
             hb_replay: std::sync::Mutex::new(HashMap::new()),
@@ -13858,7 +14031,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 7, 1));
+        assert_eq!(current_pro_version(), (1, 0, 8, 1));
     }
 
     #[test]
@@ -14848,6 +15021,7 @@ mod tests {
             upd_job: std::sync::Mutex::new(UpdJob::default()),
             guard: std::sync::Mutex::new(AuthGuard::default()),
             lock_cfg: std::sync::Mutex::new(None),
+            trust_proxy: std::sync::Mutex::new(None),
             dl_cache: std::sync::Mutex::new(None),
             reg_challenges: std::sync::Mutex::new(HashMap::new()),
             hb_replay: std::sync::Mutex::new(HashMap::new()),
@@ -16926,6 +17100,74 @@ mod tests {
         assert_eq!(peer_ip_string(v4), "27.45.254.164");
         let v6: std::net::IpAddr = "2603:c022:8009:1f01::1".parse().unwrap();
         assert_eq!(peer_ip_string(v6), "2603:c022:8009:1f01::1");
+    }
+
+    #[test]
+    fn forwarded_ip_takes_first_xff_then_x_real() {
+        // Issue #32: XFF list -> original client first; garbage
+        // entries skipped; X-Real-IP is the fallback; mapped v4
+        // normalizes to plain v4.
+        assert_eq!(
+            forwarded_ip(Some("203.0.113.7, 192.168.100.3"), None),
+            "203.0.113.7".parse::<IpAddr>().ok()
+        );
+        assert_eq!(
+            forwarded_ip(Some("garbage, 203.0.113.8"), Some("198.51.100.2")),
+            "203.0.113.8".parse::<IpAddr>().ok()
+        );
+        assert_eq!(
+            forwarded_ip(None, Some("198.51.100.2")),
+            "198.51.100.2".parse::<IpAddr>().ok()
+        );
+        assert_eq!(
+            forwarded_ip(Some("::ffff:203.0.113.9"), None),
+            "203.0.113.9".parse::<IpAddr>().ok()
+        );
+        assert_eq!(forwarded_ip(Some(""), Some("nope")), None);
+        assert_eq!(forwarded_ip(None, None), None);
+    }
+
+    /// Issue #30: remark survives heartbeat upserts, owner can edit
+    /// own device, another user cannot, push label carries it.
+    #[test]
+    fn device_remark_edit_and_push_label() {
+        v39_block(async {
+            let (st, _path) = v39_test_state("remark").await;
+            create_user(&st.pool, "boss", "boss12345").await.expect("admin");
+            crate::db::query("update users set is_admin=1 where username='boss'")
+                .execute(&st.pool).await.expect("promote");
+            create_user(&st.pool, "alice", "alice12345").await.expect("alice");
+            create_user(&st.pool, "bob", "bob123456").await.expect("bob");
+            for (user, sid) in [("boss", "sid-boss"), ("alice", "sid-alice"), ("bob", "sid-bob")] {
+                crate::db::query(
+                    "insert into web_sessions(token, username, expires_at) values(?, ?, ?)",
+                )
+                .bind(sid).bind(user).bind(now() + 3600)
+                .execute(&st.pool).await.expect("session");
+            }
+            upsert_device(&st, "111", "uuid-1", Some("alice".into()), "DESKTOP-ABC", "", "", "", "").await;
+            let addr = ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 54321)));
+            let body = r#"{"device_id":"111","uuid":"uuid-1","remark":"财务电脑"}"#.to_string();
+            // Another user cannot edit alice's device.
+            let resp = device_remark(Extension(st.clone()), addr, v39_sid_headers("sid-bob"), body.clone()).await;
+            assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+            // Owner can.
+            let resp = device_remark(Extension(st.clone()), addr, v39_sid_headers("sid-alice"), body).await;
+            assert_eq!(resp.status(), StatusCode::OK);
+            // Heartbeat/sysinfo upsert must not wipe the remark.
+            upsert_device(&st, "111", "uuid-1", Some("alice".into()), "DESKTOP-XYZ", "", "", "", "").await;
+            assert_eq!(
+                device_push_label(&st.pool, "111").await,
+                "\n备注：财务电脑（DESKTOP-XYZ）"
+            );
+            // Admin clears it; label falls back to hostname.
+            let resp = device_remark(
+                Extension(st.clone()), addr, v39_sid_headers("sid-boss"),
+                r#"{"device_id":"111","uuid":"uuid-1","remark":""}"#.to_string(),
+            ).await;
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(device_push_label(&st.pool, "111").await, "\n主机名：DESKTOP-XYZ");
+        });
     }
 
     #[test]

@@ -873,7 +873,7 @@ curl -s -X POST http://203.0.113.10:21114/api/admin/update/restart \
 ## Security Recommendations
 
 - 21114 is HTTP by default; from v23, do these in order (see the v23 section above): ① use a strong password for the admin, and turn off "Allow open registration" in Server Settings (logins already have rate-limit lockout and audit logging as a backstop); ② set CONSOLE_LISTEN in server.env to move the web console off the public internet; ③ with a domain, enable native HTTPS with TLS_CERT/TLS_KEY (a trusted certificate is required).
-- You can also terminate HTTPS with an Nginx/Caddy reverse proxy, but after proxying, the source IP the server sees is the proxy machine's address, and IP-dimension lockouts will aggregate by the proxy address — be aware of this.
+- You can also terminate HTTPS with an Nginx/Caddy reverse proxy. After proxying, the source IP the server sees is the proxy machine's address by default, and IP-dimension lockouts aggregate by the proxy address. If the console is only reachable through the proxy, enable "Trust reverse-proxy forwarding headers" in Server Settings (off by default): logs, notifications, and lockout then use the real source IP from X-Forwarded-For. Once enabled, the console port must only accept connections from the proxy — never expose it directly, or anyone can forge the header.
 
 ## License
 
