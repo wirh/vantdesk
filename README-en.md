@@ -8,9 +8,9 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 
 📦 **[Deployment guide](docs/DEPLOY-en.md)** | 📦 **[部署文档（中文）](docs/DEPLOY.md)** | 📝 **[Changelog](CHANGELOG.md)**
 
-![Console device list](docs/images/console-devices-en.png)
-
-![Console device log](docs/images/console-logs-en.png)
+| Device list | Device log |
+| :---: | :---: |
+| ![Console device list](docs/images/console-devices-en.png) | ![Console device log](docs/images/console-logs-en.png) |
 
 ## Extra features over the official open-source edition
 
@@ -18,9 +18,7 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 - **Web console** (default port 21114): user management, device list, server settings, API key management; device and user lists are scoped per account — regular users only see their own
 - **Device groups** (device-group and user-group management; grants are scoped per connection type and enforced server-side; open mode by default, strict mode optional)
 
-![Device groups](docs/images/console-groups-en.png)
-
-**Generate client**: one-click generation of an official client with the server address and key pre-bound, in install mode by default (double-click installs and writes the configuration) or portable mode (double-click runs without installing); each generation yields a tokenized short download link (the full link keeps working too), and deleting the generation record invalidates the link; any signed-in user can generate for themselves
+- **Generate client**: one-click generation of an official client with the server address and key pre-bound, in install mode by default (double-click installs and writes the configuration) or portable mode (double-click runs without installing); each generation yields a tokenized short download link (the full link keeps working too), and deleting the generation record invalidates the link; any signed-in user can generate for themselves
 - **Manual config card + config QR code**: the console shows the ID server / relay server / API server / key directly, so existing official clients can join by filling in the four values; the Android client imports the config by scanning the QR code
 - **One-click copy config**: generates a config string in the same format as the official Pro console's — paste it into the official client to import
 - **Audit logs**: connection audit, file-transfer audit and alarm audit, all exportable to CSV under the current filter; an in-progress session can be force-disconnected from the console
@@ -33,7 +31,10 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 - **SSO sign-in**: OIDC (Keycloak, Authentik, Microsoft Entra ID, etc.) and LDAP/AD domain accounts for both the console and the client; auto-provisioning on first sign-in, admin-group and AD-group mapping synced to user groups; off by default, existing sign-in unaffected
 - **PostgreSQL support**: SQLite by default with zero configuration; one-click migration to PostgreSQL from Server Configuration (account and device data together, automatic rollback on failure, original SQLite files kept for switching back), or set `DATABASE_URL` directly
 
-![Database](docs/images/console-database-en.png)
+| Device groups | Database |
+| :---: | :---: |
+| ![Device groups](docs/images/console-groups-en.png) | ![Database](docs/images/console-database-en.png) |
+
 - **Device groups and authorization policy**: group devices and grant access to users or user groups per connection type (remote control, file transfer, port forwarding, terminal, camera), enforced server-side; open mode by default leaves existing connections unaffected, with an optional strict mode
 - **Geo-nearest multi-relay selection**: optional MaxMind city-level GeoIP database (`geoip-city.mmdb`); picks the nearest relay by the summed geographic distance to both peers, falling back to the official round-robin when the database is missing or coordinates cannot be resolved
 - **Relay node management**: a resident agent (relay-agent) runs on each relay host; the console generates a one-time registration link to enroll it; the server pushes the keypair and config (port, speed limits, restart) over encrypted channels; nodes self-report their public IP, the console shows node details, and a node can be added to or removed from the relay rotation list manually — effective immediately, no restart needed; running `relay-agent update` on the relay host updates hbbr and relay-agent from the command line (verify, replace, restart, rollback on failure)
@@ -70,29 +71,13 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 
 > The screenshots below come from a local demo instance (sample data; the public address is the reserved example domain server.example.com).
 
-**Login page** (image captcha, switchable to text questions; brute-force lockout on login)
-
-![Console login page](docs/images/console-login-en.png)
-
-**Overview** (registered users / bound devices / registered terminals)
-
-![Console overview](docs/images/console-overview-en.png)
-
-**Device list** (devices auto-bind to their owner account after the client signs in, via heartbeat; online status, version and last seen at a glance)
-
-![Device list](docs/images/console-devices-en.png)
-
-**Generate client** (one-click generation of an official client with the server address and key pre-bound, encoded into the filename; install mode by default — double-click installs and writes the configuration — or portable mode; downloads use tokenized links that stop working when the record is deleted. The lower half is the manual config card for existing official clients)
-
-![Generate client](docs/images/console-generate-en.png)
-
-**Server configuration** (public address, API address override, template mirror, open registration switch, allow-remote-config-modification push, currently effective ports)
-
-![Server configuration](docs/images/console-settings-en.png)
-
-**Device log** (the Device Log view of the Log Management page: each device's online and offline events, with offline inferred from the last heartbeat)
-
-![Device log](docs/images/console-logs-en.png)
+| Login page | Overview |
+| :---: | :---: |
+| ![Console login page](docs/images/console-login-en.png)<br>Image captcha, switchable to text questions; brute-force lockout on login | ![Console overview](docs/images/console-overview-en.png)<br>Registered users / bound devices / registered terminals |
+| **Device list** | **Generate client** |
+| ![Device list](docs/images/console-devices-en.png)<br>Devices auto-bind to their owner account after the client signs in, via heartbeat; online status, version and last seen at a glance | ![Generate client](docs/images/console-generate-en.png)<br>One-click generation of an official client with the server address and key pre-bound, encoded into the filename; install mode by default — double-click installs and writes the configuration — or portable mode; downloads use tokenized links that stop working when the record is deleted. The lower half is the manual config card for existing official clients |
+| **Server configuration** | **Device log** |
+| ![Server configuration](docs/images/console-settings-en.png)<br>Public address, API address override, template mirror, open registration switch, allow-remote-config-modification push, currently effective ports | ![Device log](docs/images/console-logs-en.png)<br>The Device Log view of the Log Management page: each device's online and offline events, with offline inferred from the last heartbeat |
 
 ## Ports (defaults; all changeable via startup flags)
 
