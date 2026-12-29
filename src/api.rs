@@ -7980,6 +7980,7 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         };
         settings.insert("console_ip".into(), json!(cip));
         settings.insert("console_port".into(), json!(cport));
+        settings.insert("console_ip_options".into(), json!(console_ip_options()));
         settings.insert("console_arg".into(), json!(!console_arg.is_empty()));
     }
     jresp(StatusCode::OK, body)
@@ -13226,6 +13227,40 @@ fn load_tls_config(
         .with_single_cert(certs, key)
         .map_err(|e| anyhow::anyhow!("invalid tls cert/key pair: {e}"))?;
     Ok(Arc::new(cfg))
+}
+
+/// Choices for the console IP dropdown: the IPv4 wildcard, loopback,
+/// then every address assigned to a local interface. The page only
+/// offers these (plus a stored value that is no longer assigned), so
+/// a typo'd address can no longer be saved; the trial bind on save
+/// still guards the port and races with address changes.
+fn console_ip_options() -> Vec<String> {
+    let mut v4: Vec<Ipv4Addr> = Vec::new();
+    let mut v6: Vec<std::net::Ipv6Addr> = Vec::new();
+    if let Ok(ifas) = local_ip_address::list_afinet_netifas() {
+        for (_, ip) in ifas {
+            match ip {
+                IpAddr::V4(a) if !a.is_unspecified() && !a.is_loopback() && !a.is_multicast() => {
+                    if !v4.contains(&a) { v4.push(a); }
+                }
+                IpAddr::V6(a)
+                    if !a.is_unspecified()
+                        && !a.is_loopback()
+                        && !a.is_multicast()
+                        && !a.is_unicast_link_local() =>
+                {
+                    if !v6.contains(&a) { v6.push(a); }
+                }
+                _ => {}
+            }
+        }
+    }
+    v4.sort();
+    v6.sort();
+    let mut out = vec!["0.0.0.0".to_string(), "127.0.0.1".to_string()];
+    out.extend(v4.iter().map(|a| a.to_string()));
+    out.extend(v6.iter().map(|a| a.to_string()));
+    out
 }
 
 /// Bind a TCP listener for the API/console planes, falling back to the
