@@ -385,6 +385,9 @@ dialog::backdrop{overflow:hidden;overscroll-behavior:contain}
 .port-badge b{color:var(--text)}
 .lock-note{background:var(--accent-soft);color:var(--text);border-radius:6px;padding:12px 16px;font-size:14px;margin:0 0 16px}
 .lock-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.lock-rows{grid-template-columns:1fr}
+input:disabled,select:disabled,textarea:disabled{opacity:.45;background:var(--surface-2);cursor:not-allowed}
+textarea{width:min(420px,100%);min-height:36px;padding:6px 12px;margin:4px 0 12px;background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;font-family:inherit}
 .lock-sub{border:1px solid var(--border);border-radius:8px;padding:16px}
 .lock-sub-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .lock-sub-head h3{font-size:14px;font-weight:600;margin:0}
@@ -478,7 +481,7 @@ const I18N={zh:{
 'auth.login_page_title':'登录 - VantDesk 服务控制台','auth.register_page_title':'注册 - VantDesk 服务控制台',
 'auth.oidc_title':'登录 RustDesk','auth.oidc_desc':'使用你的账号登录，登录后请返回 RustDesk 客户端。','auth.oidc_device':'设备',
 'auth.sso_btn':'使用 SSO 登录','usr.source':'来源','usr.src_local':'本地','usr.src_oidc':'OIDC','usr.src_ldap':'LDAP',
-'ntf.title':'消息推送','ntf.enabled':'启用推送','ntf.ev_login':'登录成败与锁定','ntf.ev_device':'设备上线/下线','ntf.ev_new':'新设备','ntf.serverchan':'Server酱 SendKey','ntf.dingtalk_url':'钉钉机器人 Webhook','ntf.dingtalk_secret':'钉钉加签密钥（可空）','ntf.feishu_url':'飞书机器人 Webhook','ntf.feishu_secret':'飞书签名密钥（可空）','ntf.wecom_url':'企业微信群机器人 Webhook','ntf.wecom_corp':'企业微信 CorpID','ntf.wecom_agent':'企业微信应用 AgentID','ntf.wecom_secret':'企业微信应用 Secret','ntf.wecom_touser':'企业微信接收人（空=@all）','ntf.mp_appid':'公众号 AppID','ntf.mp_secret':'公众号 AppSecret','ntf.mp_template':'公众号模板 ID','ntf.mp_openid':'公众号接收人 OpenID','ntf.test':'测试发送','ntf.testing':'发送中…','ntf.test_ok':'测试推送已发送','ntf.test_fail':'测试推送失败：',
+'ntf.title':'消息推送','ntf.enabled':'启用推送','ntf.ev_login':'登录事件','ntf.ev_device':'设备上线/下线','ntf.ev_new':'新设备','ntf.serverchan':'Server酱 SendKey','ntf.dingtalk_url':'钉钉机器人 Webhook','ntf.dingtalk_secret':'钉钉加签密钥（可空）','ntf.feishu_url':'飞书机器人 Webhook','ntf.feishu_secret':'飞书签名密钥（可空）','ntf.wecom_url':'企业微信群机器人 Webhook','ntf.wecom_corp':'企业微信 CorpID','ntf.wecom_agent':'企业微信应用 AgentID','ntf.wecom_secret':'企业微信应用 Secret','ntf.wecom_touser':'企业微信接收人（空=@all）','ntf.mp_appid':'公众号 AppID','ntf.mp_secret':'公众号 AppSecret','ntf.mp_template':'公众号模板 ID','ntf.mp_openid':'公众号接收人 OpenID','ntf.test':'测试发送','ntf.testing':'发送中…','ntf.test_ok':'测试推送已发送','ntf.test_fail':'测试推送失败：',
 'sso.title':'SSO 登录','sso.oidc':'OIDC','sso.ldap':'LDAP / AD','sso.enabled':'启用','sso.auto_create':'首次登录自动建号',
 'sso.issuer':'Issuer 地址','sso.client_id':'Client ID','sso.client_secret':'Client Secret','sso.secret_set':'已设置，留空不改',
 'sso.scopes':'Scopes','sso.username_claim':'用户名字段','sso.admin_claim':'管理员组字段','sso.admin_value':'管理员组值',
@@ -505,9 +508,9 @@ const I18N={zh:{
 'nav.collapse':'收起侧边栏',
 'nav.expand':'展开侧边栏','nav.label':'主导航',
 'nav.relays':'中继节点','nav.logs':'日志管理',
-'nav.groups':'设备分组','nav.cfg-basic':'基本配置','nav.cfg-db':'数据库配置','nav.cfg-security':'安全配置','nav.cfg-push':'消息推送',
+'nav.groups':'设备分组','nav.cfg-basic':'基本配置','nav.cfg-db':'数据库配置','nav.cfg-security':'安全配置','nav.cfg-push':'消息推送','nav.cfg-sso':'单点登录(SSO)','nav.cfg-ldap':'企业LDAP/AD配置',
 'nav.usermgmt':'用户管理','nav.ugroups':'用户组','nav.perms':'权限管理','nav.devmgmt':'设备管理','nav.auditmgmt':'审计管理',
-'ntf.not_enabled':'消息推送未启用','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
+'ntf.not_enabled':'消息推送未启用','set.console_ip':'控制台 IP','set.console_port':'控制台端口','set.console_all':'0.0.0.0（所有网卡）','set.console_local':'127.0.0.1（仅本机）','set.console_restart':'控制台地址已保存，重启服务端后生效：','set.console_arg':'控制台地址由启动参数 --console-listen 指定，界面只读','set.confirm_on':'确定开启「{n}」吗？','set.confirm_off':'确定关闭「{n}」吗？','set.confirm_enable':'确认开启','set.confirm_disable':'确认关闭','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
 'grp.title':'设备分组','grp.strict':'严格模式（所有设备仅归属人、管理员与被授权者可连接）',
 'grp.dg_title':'设备组','grp.ug_title':'用户组','grp.grant_title':'权限管理',
 'grp.name':'名称','grp.note':'备注','grp.devices':'设备数','grp.grants':'授权数','grp.members':'成员',
@@ -532,7 +535,7 @@ const I18N={zh:{
 'log.op_title':'操作日志','log.presence_title':'设备日志','log.presence_ph':'设备 ID / 用户名','log.event':'事件','log.user_ph':'账号','log.all_actions':'全部动作','log.clear':'清空','log.clear_confirm':'清空全部操作日志？删除不可恢复。','log.empty':'暂无记录','log.time':'时间','log.ip':'来源 IP','log.action':'动作','log.detail':'详情','log.srv_title':'服务端日志','log.srv_pick':'选择要查看的日志文件',
 'log.act.login_ok':'登录成功','log.act.login_fail':'登录失败','log.act.logout':'退出','log.act.change_password':'修改密码','log.act.reset_password':'重置密码','log.act.create_user':'新建用户','log.act.delete_user':'删除用户','log.act.settings_save':'修改配置','log.act.gen_client':'生成客户端','log.act.delete_gen_client':'删除生成记录','log.act.delete_token':'删除 API key','log.act.delete_relay':'删除中继节点','log.act.unlock':'解除锁定','log.act.oplog_clear':'清空操作日志','log.act.device_bind':'绑定设备','log.act.device_unbind':'解绑设备',
 'lock.title':'被锁定 IP 与账号','lock.empty':'当前没有被锁定的 IP 或账号','lock.kind':'类型','lock.kind_ip':'IP','lock.kind_account':'账号','lock.key':'IP / 账号','lock.until':'到期时间','lock.level':'锁定级别','lock.unlock':'解除锁定','lock.admin_only':'权限不足！',
-'lset.title':'Security Configuration','lset.note':'锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。','lset.ip_title':'IP 锁定','lset.acct_title':'账号锁定','lset.priority':'● 优先','lset.fallback':'● 兜底','lset.view_locked':'查看被锁定 IP','lset.strategy':'锁定策略','lset.ip_first':'优先锁 IP（公网来源计 IP，内网来源计账号）','lset.both':'IP 与账号都计','lset.ip_en':'启用 IP 锁定','lset.ip_max':'IP 失败次数上限','lset.ip_secs':'IP 锁定时长（秒）','lset.acct_en':'启用账号锁定','lset.acct_max':'账号失败次数上限','lset.acct_secs':'账号锁定基础时长（秒，连续触发翻倍）','lset.window':'失败计数窗口（秒）','lset.retention':'操作日志保留天数（0 = 不自动清理）','lset.unbound_retention':'未绑定设备保留天数（0 = 不自动清理）',
+'lset.title':'安全配置','lset.note':'锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。','lset.ip_title':'IP 锁定','lset.acct_title':'账号锁定','lset.priority':'● 优先','lset.fallback':'● 兜底','lset.view_locked':'查看被锁定 IP','lset.strategy':'锁定策略','lset.ip_first':'优先锁 IP（公网来源计 IP，内网来源计账号）','lset.both':'IP 与账号都计','lset.ip_en':'启用 IP 锁定','lset.ip_max':'IP 失败次数上限','lset.ip_secs':'IP 锁定时长（秒）','lset.acct_en':'启用账号锁定','lset.acct_max':'账号失败次数上限','lset.acct_secs':'账号锁定基础时长（秒，连续触发翻倍）','lset.window':'失败计数窗口（秒）','lset.retention':'操作日志保留天数（0 = 不自动清理）','lset.unbound_retention':'未绑定设备保留天数（0 = 不自动清理）',
 'ov.users':'注册用户','ov.devices':'已绑定设备','ov.peers':'已注册终端（hbbs）','ov.relays':'已注册中继','ov.relays_online':'在线 {n}',
 'ov.stats':'统计','ov.st_today':'今天','ov.st_3d':'近 3 天','ov.st_7d':'近 7 天','ov.st_30d':'近 30 天','ov.st_conns':'连接次数','ov.st_dur':'连接时长','ov.st_files':'传输文件','ov.st_online':'在线率','ov.st_online_tip':'设备在线时长占已知时长的比例',
 'ov.load_fail':'概览加载失败，请刷新重试','ov.load_fail2':'概览加载失败：',
@@ -712,7 +715,7 @@ const I18N={zh:{
 'auth.login_page_title':'Sign in - VantDesk Server Console','auth.register_page_title':'Register - VantDesk Server Console',
 'auth.oidc_title':'Sign in to RustDesk','auth.oidc_desc':'Sign in with your account, then return to the RustDesk client.','auth.oidc_device':'Device',
 'auth.sso_btn':'Sign in with SSO','usr.source':'Source','usr.src_local':'Local','usr.src_oidc':'OIDC','usr.src_ldap':'LDAP',
-'ntf.title':'Notifications','ntf.enabled':'Enable notifications','ntf.ev_login':'Login success/failure and lockout','ntf.ev_device':'Device online/offline','ntf.ev_new':'New device','ntf.serverchan':'ServerChan SendKey','ntf.dingtalk_url':'DingTalk bot webhook','ntf.dingtalk_secret':'DingTalk signing secret (optional)','ntf.feishu_url':'Feishu bot webhook','ntf.feishu_secret':'Feishu signing secret (optional)','ntf.wecom_url':'WeCom group bot webhook','ntf.wecom_corp':'WeCom CorpID','ntf.wecom_agent':'WeCom app AgentID','ntf.wecom_secret':'WeCom app Secret','ntf.wecom_touser':'WeCom recipients (empty = @all)','ntf.mp_appid':'Official Account AppID','ntf.mp_secret':'Official Account AppSecret','ntf.mp_template':'Official Account template ID','ntf.mp_openid':'Official Account recipient OpenID','ntf.test':'Send Test','ntf.testing':'Sending…','ntf.test_ok':'Test notification sent','ntf.test_fail':'Test notification failed: ',
+'ntf.title':'Notifications','ntf.enabled':'Enable notifications','ntf.ev_login':'Login events','ntf.ev_device':'Device online/offline','ntf.ev_new':'New device','ntf.serverchan':'ServerChan SendKey','ntf.dingtalk_url':'DingTalk bot webhook','ntf.dingtalk_secret':'DingTalk signing secret (optional)','ntf.feishu_url':'Feishu bot webhook','ntf.feishu_secret':'Feishu signing secret (optional)','ntf.wecom_url':'WeCom group bot webhook','ntf.wecom_corp':'WeCom CorpID','ntf.wecom_agent':'WeCom app AgentID','ntf.wecom_secret':'WeCom app Secret','ntf.wecom_touser':'WeCom recipients (empty = @all)','ntf.mp_appid':'Official Account AppID','ntf.mp_secret':'Official Account AppSecret','ntf.mp_template':'Official Account template ID','ntf.mp_openid':'Official Account recipient OpenID','ntf.test':'Send Test','ntf.testing':'Sending…','ntf.test_ok':'Test notification sent','ntf.test_fail':'Test notification failed: ',
 'sso.title':'SSO sign-in','sso.oidc':'OIDC','sso.ldap':'LDAP / AD','sso.enabled':'Enabled','sso.auto_create':'Auto-create account on first sign-in',
 'sso.issuer':'Issuer URL','sso.client_id':'Client ID','sso.client_secret':'Client secret','sso.secret_set':'Set; leave blank to keep',
 'sso.scopes':'Scopes','sso.username_claim':'Username claim','sso.admin_claim':'Admin group claim','sso.admin_value':'Admin group value',
@@ -739,9 +742,9 @@ const I18N={zh:{
 'nav.collapse':'Collapse sidebar',
 'nav.expand':'Expand sidebar','nav.label':'Main navigation',
 'nav.relays':'Relay Nodes','nav.logs':'Log Management',
-'nav.groups':'Device Groups','nav.cfg-basic':'Basic Configuration','nav.cfg-db':'Database Configuration','nav.cfg-security':'Security Configuration','nav.cfg-push':'Notifications',
+'nav.groups':'Device Groups','nav.cfg-basic':'Basic Configuration','nav.cfg-db':'Database Configuration','nav.cfg-security':'Security Configuration','nav.cfg-push':'Notifications','nav.cfg-sso':'Single Sign-On (SSO)','nav.cfg-ldap':'Enterprise LDAP/AD',
 'nav.usermgmt':'User Management','nav.ugroups':'User Groups','nav.perms':'Permissions','nav.devmgmt':'Device Management','nav.auditmgmt':'Audit Management',
-'ntf.not_enabled':'Notifications are not enabled','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
+'ntf.not_enabled':'Notifications are not enabled','set.console_ip':'Console IP','set.console_port':'Console port','set.console_all':'0.0.0.0 (all interfaces)','set.console_local':'127.0.0.1 (this machine only)','set.console_restart':'Console address saved; restart the server to apply: ','set.console_arg':'Console address is set by the --console-listen startup argument (read-only here)','set.confirm_on':'Enable "{n}"?','set.confirm_off':'Disable "{n}"?','set.confirm_enable':'Enable','set.confirm_disable':'Disable','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
 'grp.title':'Device Groups','grp.strict':'Strict mode (only owners, admins and granted users may connect)',
 'grp.dg_title':'Device Groups','grp.ug_title':'User Groups','grp.grant_title':'Permissions',
 'grp.name':'Name','grp.note':'Note','grp.devices':'Devices','grp.grants':'Grants','grp.members':'Members',
@@ -766,7 +769,7 @@ const I18N={zh:{
 'log.op_title':'Operation Log','log.presence_title':'Device Log','log.presence_ph':'Device ID / username','log.event':'Event','log.user_ph':'Account','log.all_actions':'All actions','log.clear':'Clear','log.clear_confirm':'Clear the whole operation log? This cannot be undone.','log.empty':'No records','log.time':'Time','log.ip':'Source IP','log.action':'Action','log.detail':'Detail','log.srv_title':'Server Logs','log.srv_pick':'Pick a log file to view',
 'log.act.login_ok':'Login OK','log.act.login_fail':'Login failed','log.act.logout':'Logout','log.act.change_password':'Change password','log.act.reset_password':'Reset password','log.act.create_user':'Create user','log.act.delete_user':'Delete user','log.act.settings_save':'Save settings','log.act.gen_client':'Generate client','log.act.delete_gen_client':'Delete generated client','log.act.delete_token':'Delete API key','log.act.delete_relay':'Delete relay node','log.act.unlock':'Unlock','log.act.oplog_clear':'Clear operation log','log.act.device_bind':'Bind device','log.act.device_unbind':'Unbind device',
 'lock.title':'Locked IPs & Accounts','lock.empty':'No IPs or accounts are locked','lock.kind':'Type','lock.kind_ip':'IP','lock.kind_account':'Account','lock.key':'IP / Account','lock.until':'Locked Until','lock.level':'Level','lock.unlock':'Unlock','lock.admin_only':'Insufficient permissions!',
-'lset.title':'Login Failure Lockout','lset.note':'Order: lock the public IP first; only when no public IP is available (for example a private source address) is the account locked. Both kinds can be enabled and timed separately.','lset.ip_title':'IP Lockout','lset.acct_title':'Account Lockout','lset.priority':'● Priority','lset.fallback':'● Fallback','lset.view_locked':'View Locked IPs','lset.strategy':'Lockout strategy','lset.ip_first':'IP first (public sources count toward IP, private toward account)','lset.both':'Count both IP and account','lset.ip_en':'Enable IP lockout','lset.ip_max':'IP failure limit','lset.ip_secs':'IP lock duration (seconds)','lset.acct_en':'Enable account lockout','lset.acct_max':'Account failure limit','lset.acct_secs':'Account base lock duration (seconds, doubles on repeat)','lset.window':'Failure counting window (seconds)','lset.retention':'Operation log retention days (0 = never auto-clean)','lset.unbound_retention':'Unbound device retention days (0 = never auto-clean)',
+'lset.title':'Security Configuration','lset.note':'Order: lock the public IP first; only when no public IP is available (for example a private source address) is the account locked. Both kinds can be enabled and timed separately.','lset.ip_title':'IP Lockout','lset.acct_title':'Account Lockout','lset.priority':'● Priority','lset.fallback':'● Fallback','lset.view_locked':'View Locked IPs','lset.strategy':'Lockout strategy','lset.ip_first':'IP first (public sources count toward IP, private toward account)','lset.both':'Count both IP and account','lset.ip_en':'Enable IP lockout','lset.ip_max':'IP failure limit','lset.ip_secs':'IP lock duration (seconds)','lset.acct_en':'Enable account lockout','lset.acct_max':'Account failure limit','lset.acct_secs':'Account base lock duration (seconds, doubles on repeat)','lset.window':'Failure counting window (seconds)','lset.retention':'Operation log retention days (0 = never auto-clean)','lset.unbound_retention':'Unbound device retention days (0 = never auto-clean)',
 'ov.users':'Registered users','ov.devices':'Bound devices','ov.peers':'Registered endpoints (hbbs)','ov.relays':'Registered relays','ov.relays_online':'{n} online',
 'ov.stats':'Statistics','ov.st_today':'Today','ov.st_3d':'Last 3 days','ov.st_7d':'Last 7 days','ov.st_30d':'Last 30 days','ov.st_conns':'Connections','ov.st_dur':'Connection time','ov.st_files':'Files transferred','ov.st_online':'Online rate','ov.st_online_tip':'Device online time as a share of known time',
 'ov.load_fail':'Failed to load the overview. Refresh and retry.','ov.load_fail2':'Failed to load the overview: ',
@@ -2690,6 +2693,8 @@ var qrcode = function() {
 <button type="button" data-s="cfg-basic" class="nav-subitem adminonly" title="基本配置" data-i18n-title="nav.cfg-basic"><span class="nav-label" data-i18n="nav.cfg-basic">基本配置</span></button>
 <button type="button" data-s="cfg-db" class="nav-subitem adminonly" title="数据库配置" data-i18n-title="nav.cfg-db"><span class="nav-label" data-i18n="nav.cfg-db">数据库配置</span></button>
 <button type="button" data-s="cfg-security" class="nav-subitem adminonly" title="安全配置" data-i18n-title="nav.cfg-security"><span class="nav-label" data-i18n="nav.cfg-security">安全配置</span></button>
+<button type="button" data-s="cfg-sso" class="nav-subitem adminonly" title="单点登录(SSO)" data-i18n-title="nav.cfg-sso"><span class="nav-label" data-i18n="nav.cfg-sso">单点登录(SSO)</span></button>
+<button type="button" data-s="cfg-ldap" class="nav-subitem adminonly" title="企业LDAP/AD配置" data-i18n-title="nav.cfg-ldap"><span class="nav-label" data-i18n="nav.cfg-ldap">企业LDAP/AD配置</span></button>
 <button type="button" data-s="cfg-push" class="nav-subitem adminonly" title="消息推送" data-i18n-title="nav.cfg-push"><span class="nav-label" data-i18n="nav.cfg-push">消息推送</span></button>
 <button type="button" data-s="genclient" class="nav-subitem" title="生成客户端" data-i18n-title="nav.genclient"><span class="nav-label" data-i18n="nav.genclient">生成客户端</span></button>
 <button type="button" data-s="tokens" class="nav-subitem" title="API key" data-i18n-title="nav.tokens"><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
@@ -2712,7 +2717,7 @@ var qrcode = function() {
 <button type="button" data-s="logs" class="nav-subitem" title="日志管理" data-i18n-title="nav.logs"><span class="nav-label" data-i18n="nav.logs">日志管理</span></button>
 </div>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.9</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.10</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2958,9 +2963,14 @@ var qrcode = function() {
 <input class="mono" id="set-host" placeholder="如 rd.example.com 或 203.0.113.10" data-i18n-ph="set.host_ph"></div>
 <div class="field-row set-row"><label for="set-api" data-i18n="set.api_label">API 地址覆盖（可空，默认 http://公网地址:21114）</label>
 <input class="mono" id="set-api" placeholder="可空" data-i18n-ph="set.api_ph"></div>
+<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-mirror-en"> <span data-i18n="set.mirror_enabled">镜像加速（关：只直连下载）</span></label></div>
 <div class="field-row set-row"><label for="set-mirror" data-i18n="set.mirror_label">GitHub 加速镜像（可空，内置加速镜像）</label>
 <input class="mono" id="set-mirror" placeholder="如 https://gh-proxy.com" data-i18n-ph="set.mirror_ph"></div>
-<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-mirror-en"> <span data-i18n="set.mirror_enabled">镜像加速（关：只直连下载）</span></label></div>
+<div class="field-row set-row"><label for="set-console-ip" data-i18n="set.console_ip">控制台 IP</label>
+<input class="mono" id="set-console-ip" list="console-ip-list" placeholder="0.0.0.0" style="width:min(300px,100%)"><datalist id="console-ip-list"><option value="0.0.0.0" label="所有网卡"></option><option value="127.0.0.1" label="仅本机"></option></datalist></div>
+<div class="field-row set-row"><label for="set-console-port" data-i18n="set.console_port">控制台端口</label>
+<input id="set-console-port" type="number" min="1" max="65535" placeholder="90"></div>
+<p class="muted" id="console-addr-note" style="display:none"></p>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-allowreg"> <span data-i18n="set.allowreg">允许开放注册（任何人可自助注册账号）</span></label>
 <p class="muted" data-i18n="set.allowreg_note">关闭后仅管理员可建号；公网部署建议关闭。</p></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-allowrc"> <span data-i18n="set.allowrc">允许远程修改配置（通过心跳下发到所有客户端）</span></label>
@@ -3024,9 +3034,9 @@ var qrcode = function() {
 <section id="s-cfg-security">
 <div class="card"><div class="set-savebar"><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
 <div class="err set-err"></div><div class="ok set-ok"></div>
-<h2 style="margin-top:20px" data-i18n="lset.title">登录失败锁定</h2>
+<h2 style="margin-top:20px" data-i18n="lset.title">安全配置</h2>
 <p class="lock-note" data-i18n="lset.note">锁定顺序：优先锁定公网 IP；获取不到公网 IP 时（如来源为内网地址），才锁定账号。两类锁定可分别开启、分别设置时长。</p>
-<div class="lock-grid">
+<div class="lock-grid lock-rows">
 <div class="lock-sub"><div class="lock-sub-head"><h3 data-i18n="lset.ip_title">IP 锁定</h3><span class="badge badge-priority" data-i18n="lset.priority">● 优先</span><label class="switch-row"><input type="checkbox" id="set-lock-ip-en" aria-label="启用 IP 锁定" data-i18n-aria="lset.ip_en"></label></div>
 <div class="lock-fields">
 <div><label data-i18n="lset.ip_max">IP 失败次数上限</label><input id="set-lock-ip-max" type="number" min="1" max="100000"></div>
@@ -3046,39 +3056,48 @@ var qrcode = function() {
 <div><label data-i18n="lset.unbound_retention">未绑定设备保留天数（0 = 不自动清理）</label><input id="set-unbound-ret" type="number" min="0" max="3650"></div>
 </div>
 
-<h2 style="margin-top:20px" data-i18n="sso.title">SSO 登录</h2>
-<h3 data-i18n="sso.oidc">OIDC</h3>
+<p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="lock-view" data-i18n="lset.view_locked">查看被锁定 IP</button></p></div>
+</section>
+<section id="s-cfg-sso">
+<div class="card"><div class="set-savebar"><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
+<div class="err set-err"></div><div class="ok set-ok"></div>
+<h2 style="margin-top:20px" data-i18n="nav.cfg-sso">单点登录(SSO)</h2>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-oidc-en"> <span data-i18n="sso.enabled">启用</span></label>
 <label class="switch-row"><input type="checkbox" id="set-oidc-auto"> <span data-i18n="sso.auto_create">首次登录自动建号</span></label></div>
-<div class="field-row set-row"><label for="set-oidc-issuer" data-i18n="sso.issuer">Issuer 地址</label><input class="mono" id="set-oidc-issuer" placeholder="https://idp.example.com/realms/main"></div>
-<div class="field-row set-row"><label for="set-oidc-cid" data-i18n="sso.client_id">Client ID</label><input class="mono" id="set-oidc-cid"></div>
-<div class="field-row set-row"><label for="set-oidc-secret" data-i18n="sso.client_secret">Client Secret</label><input class="mono" id="set-oidc-secret" type="password" autocomplete="new-password"></div>
-<div class="field-row set-row"><label for="set-oidc-scopes" data-i18n="sso.scopes">Scopes</label><input class="mono" id="set-oidc-scopes" placeholder="openid profile email"></div>
-<div class="field-row set-row"><label for="set-oidc-uclaim" data-i18n="sso.username_claim">用户名字段</label><input class="mono" id="set-oidc-uclaim" placeholder="preferred_username"></div>
-<div class="field-row set-row"><label for="set-oidc-aclaim" data-i18n="sso.admin_claim">管理员组字段</label><input class="mono" id="set-oidc-aclaim" placeholder="groups"></div>
-<div class="field-row set-row"><label for="set-oidc-avalue" data-i18n="sso.admin_value">管理员组值</label><input class="mono" id="set-oidc-avalue" placeholder="vantdesk-admins"></div>
-<div class="field-row set-row"><label data-i18n="sso.callback">回调地址</label><input class="mono" id="set-oidc-callback" readonly></div>
-<h3 data-i18n="sso.ldap">LDAP / AD</h3>
+<div class="field-row set-row"><label for="set-oidc-issuer" data-i18n="sso.issuer">Issuer 地址</label><input class="mono" id="set-oidc-issuer" placeholder="https://idp.example.com/realms/main" style="width:min(440px,100%)"></div>
+<div class="field-row set-row"><label for="set-oidc-cid" data-i18n="sso.client_id">Client ID</label><input class="mono" id="set-oidc-cid" style="width:min(320px,100%)"></div>
+<div class="field-row set-row"><label for="set-oidc-secret" data-i18n="sso.client_secret">Client Secret</label><input class="mono" id="set-oidc-secret" type="password" autocomplete="new-password" style="width:min(320px,100%)"></div>
+<div class="field-row set-row"><label for="set-oidc-scopes" data-i18n="sso.scopes">Scopes</label><input class="mono" id="set-oidc-scopes" placeholder="openid profile email" style="width:min(280px,100%)"></div>
+<div class="field-row set-row"><label for="set-oidc-uclaim" data-i18n="sso.username_claim">用户名字段</label><input class="mono" id="set-oidc-uclaim" placeholder="preferred_username" style="width:min(280px,100%)"></div>
+<div class="field-row set-row"><label for="set-oidc-aclaim" data-i18n="sso.admin_claim">管理员组字段</label><input class="mono" id="set-oidc-aclaim" placeholder="groups" style="width:min(280px,100%)"></div>
+<div class="field-row set-row"><label for="set-oidc-avalue" data-i18n="sso.admin_value">管理员组值</label><input class="mono" id="set-oidc-avalue" placeholder="vantdesk-admins" style="width:min(280px,100%)"></div>
+<div class="field-row set-row"><label data-i18n="sso.callback">回调地址</label><input class="mono" id="set-oidc-callback" readonly style="width:min(440px,100%)"></div>
+</div>
+</section>
+<section id="s-cfg-ldap">
+<div class="card"><div class="set-savebar"><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
+<div class="err set-err"></div><div class="ok set-ok"></div>
+<h2 style="margin-top:20px" data-i18n="nav.cfg-ldap">企业LDAP/AD配置</h2>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-ldap-en"> <span data-i18n="sso.enabled">启用</span></label>
 <label class="switch-row"><input type="checkbox" id="set-ldap-auto"> <span data-i18n="sso.auto_create">首次登录自动建号</span></label></div>
-<div class="field-row set-row"><label for="set-ldap-host" data-i18n="sso.host">服务器地址</label><input class="mono" id="set-ldap-host" placeholder="dc.example.com"></div>
+<div class="field-row set-row"><label for="set-ldap-host" data-i18n="sso.host">服务器地址</label><input class="mono" id="set-ldap-host" placeholder="dc.example.com" style="width:min(320px,100%)"></div>
 <div class="field-row set-row"><label for="set-ldap-port" data-i18n="sso.port">端口</label><input id="set-ldap-port" type="number" min="1" max="65535"></div>
 <div class="field-row set-row"><label for="set-ldap-enc" data-i18n="sso.encryption">加密方式</label><select id="set-ldap-enc"><option value="starttls" data-i18n="sso.enc_starttls">StartTLS</option><option value="ldaps" data-i18n="sso.enc_ldaps">LDAPS</option><option value="none" data-i18n="sso.enc_none">明文</option></select></div>
-<div class="field-row set-row"><label for="set-ldap-binddn" data-i18n="sso.bind_dn">绑定 DN</label><input class="mono" id="set-ldap-binddn" placeholder="cn=svc,dc=example,dc=com"></div>
-<div class="field-row set-row"><label for="set-ldap-bindpw" data-i18n="sso.bind_password">绑定密码</label><input class="mono" id="set-ldap-bindpw" type="password" autocomplete="new-password"></div>
-<div class="field-row set-row"><label for="set-ldap-base" data-i18n="sso.base_dn">用户 Base DN</label><input class="mono" id="set-ldap-base" placeholder="ou=users,dc=example,dc=com"></div>
-<div class="field-row set-row"><label for="set-ldap-filter" data-i18n="sso.filter">用户过滤器</label><input class="mono" id="set-ldap-filter" placeholder="(|(sAMAccountName={username})(uid={username}))"></div>
-<div class="field-row set-row"><label for="set-ldap-uattr" data-i18n="sso.username_attr">用户名字段</label><input class="mono" id="set-ldap-uattr" placeholder="sAMAccountName"></div>
-<div class="field-row set-row"><label for="set-ldap-gattr" data-i18n="sso.group_attr">组字段</label><input class="mono" id="set-ldap-gattr" placeholder="memberOf"></div>
-<div class="field-row set-row"><label for="set-ldap-adming" data-i18n="sso.admin_group">管理员组 DN</label><input class="mono" id="set-ldap-adming" placeholder="cn=vantdesk-admins,ou=groups,dc=example,dc=com"></div>
-<div class="field-row set-row"><label for="set-ldap-gmap" data-i18n="sso.group_map">AD 组映射（一行一条：组DN = 用户组名）</label><textarea class="mono" id="set-ldap-gmap" rows="3" placeholder="cn=ops,ou=groups,dc=example,dc=com = 运维"></textarea></div>
-<p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="lock-view" data-i18n="lset.view_locked">查看被锁定 IP</button></p></div>
+<div class="field-row set-row"><label for="set-ldap-binddn" data-i18n="sso.bind_dn">绑定 DN</label><input class="mono" id="set-ldap-binddn" placeholder="cn=svc,dc=example,dc=com" style="width:min(440px,100%)"></div>
+<div class="field-row set-row"><label for="set-ldap-bindpw" data-i18n="sso.bind_password">绑定密码</label><input class="mono" id="set-ldap-bindpw" type="password" autocomplete="new-password" style="width:min(320px,100%)"></div>
+<div class="field-row set-row"><label for="set-ldap-base" data-i18n="sso.base_dn">用户 Base DN</label><input class="mono" id="set-ldap-base" placeholder="ou=users,dc=example,dc=com" style="width:min(440px,100%)"></div>
+<div class="field-row set-row"><label for="set-ldap-filter" data-i18n="sso.filter">用户过滤器</label><input class="mono" id="set-ldap-filter" placeholder="(|(sAMAccountName={username})(uid={username}))" style="width:min(440px,100%)"></div>
+<div class="field-row set-row"><label for="set-ldap-uattr" data-i18n="sso.username_attr">用户名字段</label><input class="mono" id="set-ldap-uattr" placeholder="sAMAccountName" style="width:min(280px,100%)"></div>
+<div class="field-row set-row"><label for="set-ldap-gattr" data-i18n="sso.group_attr">组字段</label><input class="mono" id="set-ldap-gattr" placeholder="memberOf" style="width:min(280px,100%)"></div>
+<div class="field-row set-row"><label for="set-ldap-adming" data-i18n="sso.admin_group">管理员组 DN</label><input class="mono" id="set-ldap-adming" placeholder="cn=vantdesk-admins,ou=groups,dc=example,dc=com" style="width:min(440px,100%)"></div>
+<div class="field-row set-row"><label for="set-ldap-gmap" data-i18n="sso.group_map">AD 组映射（一行一条：组DN = 用户组名）</label><textarea class="mono" id="set-ldap-gmap" rows="4" style="width:min(640px,100%)" placeholder="cn=ops,ou=groups,dc=example,dc=com = 运维"></textarea></div>
+</div>
 </section>
 <section id="s-cfg-push">
 <div class="card"><div class="set-savebar"><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
 <div class="err set-err"></div><div class="ok set-ok"></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-ntf-en"> <span data-i18n="ntf.enabled">启用推送</span></label>
-<label class="switch-row"><input type="checkbox" id="set-ntf-login"> <span data-i18n="ntf.ev_login">登录成败与锁定</span></label>
+<label class="switch-row"><input type="checkbox" id="set-ntf-login"> <span data-i18n="ntf.ev_login">登录事件</span></label>
 <label class="switch-row"><input type="checkbox" id="set-ntf-device"> <span data-i18n="ntf.ev_device">设备上线/下线</span></label>
 <label class="switch-row"><input type="checkbox" id="set-ntf-new"> <span data-i18n="ntf.ev_new">新设备</span></label></div>
 <p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="ntf-test" data-i18n="ntf.test">测试发送</button></p></div>
@@ -3217,11 +3236,11 @@ window.__onLangChange=()=>{
 // v38: hash routing — the console section lives in the URL (#/devices,
 // #/devices/relay-3), so a refresh or browser back/forward restores the
 // same view instead of always landing on overview.
-const SECTIONS=['overview','devices','groups','ugroups','perms','audit','users','tokens','genclient','cfg-basic','cfg-db','cfg-security','cfg-push','relays','logs','profile'];
+const SECTIONS=['overview','devices','groups','ugroups','perms','audit','users','tokens','genclient','cfg-basic','cfg-db','cfg-security','cfg-sso','cfg-ldap','cfg-push','relays','logs','profile'];
 const OLD_HASH={'settings':'cfg-basic'};
 function sectionAllowed(s){
   if(SECTIONS.indexOf(s)<0)return false;
-  if(['overview','users','ugroups','perms','relays','groups','cfg-basic','cfg-db','cfg-security','cfg-push'].indexOf(s)>=0)return !!(ME&&ME.is_admin);
+  if(['overview','users','ugroups','perms','relays','groups','cfg-basic','cfg-db','cfg-security','cfg-sso','cfg-ldap','cfg-push'].indexOf(s)>=0)return !!(ME&&ME.is_admin);
   return true;
 }
 function parseHash(){
@@ -3455,6 +3474,12 @@ function syncGrantForm(){
 $('grp-subject-type').onchange=syncGrantForm;
 $('grp-strict').onchange=async()=>{
   const box=$('grp-strict');
+  if(!box.checked){
+    box.checked=true;
+    const ok=await openConfirm(t('set.confirm_off').replace('{n}',t('grp.strict')),t('set.confirm_disable'),true);
+    if(!ok)return;
+    box.checked=false;
+  }
   try{
     const j=await api('/api/admin/policy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({strict:box.checked})});
     if(j.ok){ if(GRP)GRP.strict=j.strict; showToast(t('grp.saved'),'ok'); }
@@ -4558,7 +4583,11 @@ async function loadSettings(){
   $('set-ntf-mptpl').value=S.notify_mp_template_id||''; $('set-ntf-mpoid').value=S.notify_mp_openid||'';
   const NTF_CONFIGURED={serverchan:!!S.notify_serverchan_key_set,dingtalk:!!S.notify_dingtalk_url_set,feishu:!!S.notify_feishu_url_set,'wecom-bot':!!S.notify_wecom_url_set,'wecom-app':!!(S.notify_wecom_corp_id&&S.notify_wecom_agent_id&&S.notify_wecom_secret_set),mp:!!(S.notify_mp_app_id&&S.notify_mp_secret_set&&S.notify_mp_template_id&&S.notify_mp_openid)};
   for(const app of NTF_APPS){const el=$('set-ntf-'+app+'-en');if(!el)continue;const v=S['notify_'+app.replace(/-/g,'_')+'_enabled'];el.checked=(v===null||v===undefined)?!!NTF_CONFIGURED[app]:!!v;}
-  syncNtfApps();
+  $('set-console-ip').value=S.console_ip||''; $('set-console-port').value=S.console_port||'';
+  const carg=!!S.console_arg;
+  $('set-console-ip').disabled=carg; $('set-console-port').disabled=carg;
+  const cnote=$('console-addr-note'); cnote.style.display=carg?'':'none'; cnote.textContent=carg?t('set.console_arg'):'';
+  syncNtfApps(); syncGates();
   clearSettingsDirty();
   if(j.ports){const badge=(k,v)=>'<span class="port-badge">'+esc(t(k))+' <b class="mono">'+esc(String(v))+'</b></span>';
     let pl=badge('set.port_id',j.ports.rendezvous)+badge('set.port_nat',j.ports.nat_test)+badge('set.port_ws',j.ports.ws_rendezvous)+badge('set.port_relay',j.ports.relay)+badge('set.port_ws',j.ports.ws_relay)+badge('set.port_api',j.ports.api);
@@ -4575,8 +4604,8 @@ async function saveSettings(){
   setOk(''); setErr('');
   try{
     const numOrUndef=(id)=>{const v=$(id).value.trim();if(v==='')return undefined;const n=parseInt(v,10);return isNaN(n)?undefined:n;};
-    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,trust_proxy_headers:$('set-trustproxy').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_serverchan_enabled:$('set-ntf-serverchan-en').checked,notify_dingtalk_enabled:$('set-ntf-dingtalk-en').checked,notify_feishu_enabled:$('set-ntf-feishu-en').checked,notify_wecom_bot_enabled:$('set-ntf-wecom-bot-en').checked,notify_wecom_app_enabled:$('set-ntf-wecom-app-en').checked,notify_mp_enabled:$('set-ntf-mp-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value})});
-    if(j.ok){setOk(t('set.saved'));clearSettingsDirty();loadSettings();}else{setErr(j.error||t('app.failed'));loadSettings();}
+    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,trust_proxy_headers:$('set-trustproxy').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_serverchan_enabled:$('set-ntf-serverchan-en').checked,notify_dingtalk_enabled:$('set-ntf-dingtalk-en').checked,notify_feishu_enabled:$('set-ntf-feishu-en').checked,notify_wecom_bot_enabled:$('set-ntf-wecom-bot-en').checked,notify_wecom_app_enabled:$('set-ntf-wecom-app-en').checked,notify_mp_enabled:$('set-ntf-mp-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value,console_ip:$('set-console-ip').value.trim(),console_port:numOrUndef('set-console-port')})});
+    if(j.ok){setOk(j.console_restart?(t('set.console_restart')+j.console_restart):t('set.saved'));clearSettingsDirty();loadSettings();}else{setErr(j.error||t('app.failed'));loadSettings();}
   }catch(e){ if(e.message!=='unauth')setErr(t('app.network_err')); }
   btns.forEach(b=>b.disabled=false);
 }
@@ -4655,7 +4684,7 @@ $('lock-view').onclick=()=>{location.hash='#/logs';setTimeout(()=>{const c=$('lo
 document.querySelectorAll('.set-save-btn').forEach(b=>b.onclick=saveSettings);
 function clearSettingsDirty(){document.querySelectorAll('.set-savebar').forEach(bar=>bar.classList.remove('dirty'));}
 function markSettingsDirty(){document.querySelectorAll('.set-savebar').forEach(bar=>bar.classList.add('dirty'));setOk('');}
-document.querySelectorAll('#s-cfg-basic input, #s-cfg-basic select, #s-cfg-basic textarea, #s-cfg-security input, #s-cfg-security select, #s-cfg-security textarea, #s-cfg-push input, #s-cfg-push select, #s-cfg-push textarea').forEach(el=>{if(el.id==='tpl-ver'||el.id==='upd-prerelease')return;el.addEventListener('change',markSettingsDirty);el.addEventListener('input',markSettingsDirty);});
+document.querySelectorAll('section[id^="s-cfg-"] input, section[id^="s-cfg-"] select, section[id^="s-cfg-"] textarea').forEach(el=>{if(el.id==='tpl-ver'||el.id==='upd-prerelease')return;el.addEventListener('change',markSettingsDirty);el.addEventListener('input',markSettingsDirty);});
 // v1.0.9: per-app notification switches. Master off greys every app
 // switch and collapses its module; clicking one only toasts and must
 // not flip the app state (capture-phase intercept + change rollback).
@@ -4677,6 +4706,48 @@ document.addEventListener('click',e=>{
   const sw=e.target.closest?e.target.closest('.ntf-app-switch'):null;
   if(sw&&!$('set-ntf-en').checked){e.preventDefault();e.stopImmediatePropagation();showToast(t('ntf.not_enabled'),'err');}
 },true);
+
+// v1.0.10: switch gates — a module whose enable switch is off has
+// its inputs greyed/disabled; safety switches confirm in the
+// dangerous direction only (enabling for open-register / remote
+// config / proxy headers / auto-create, disabling for must-login /
+// MFA / lockouts / SSO+LDAP enable / strict mode).
+function gateFields(enId,ids){
+  const on=$(enId)&&$(enId).checked;
+  ids.forEach(id=>{const el=$(id);if(el)el.disabled=!on;});
+}
+function syncGates(){
+  gateFields('set-mirror-en',['set-mirror']);
+  gateFields('set-lock-ip-en',['set-lock-ip-max','set-lock-ip-secs']);
+  gateFields('set-lock-acct-en',['set-lock-acct-max','set-lock-acct-secs']);
+  const anyLock=($('set-lock-ip-en')&&$('set-lock-ip-en').checked)||($('set-lock-acct-en')&&$('set-lock-acct-en').checked);
+  ['set-lock-strategy','set-lock-window','lock-view'].forEach(id=>{const el=$(id);if(el)el.disabled=!anyLock;});
+  gateFields('set-oidc-en',['set-oidc-auto','set-oidc-issuer','set-oidc-cid','set-oidc-secret','set-oidc-scopes','set-oidc-uclaim','set-oidc-aclaim','set-oidc-avalue','set-oidc-callback']);
+  gateFields('set-ldap-en',['set-ldap-auto','set-ldap-host','set-ldap-port','set-ldap-enc','set-ldap-binddn','set-ldap-bindpw','set-ldap-base','set-ldap-filter','set-ldap-uattr','set-ldap-gattr','set-ldap-adming','set-ldap-gmap']);
+  const master=$('set-ntf-en')&&$('set-ntf-en').checked;
+  ['set-ntf-login','set-ntf-device','set-ntf-new','ntf-test'].forEach(id=>{const el=$(id);if(el)el.disabled=!master;});
+  document.querySelectorAll('.ntf-app').forEach(card=>{
+    const en=card.querySelector('.ntf-app-en');
+    const on=master&&en&&en.checked;
+    card.querySelectorAll('.ntf-app-body input, .ntf-app-body select, .ntf-app-body textarea').forEach(el=>el.disabled=!on);
+  });
+}
+['set-mirror-en','set-lock-ip-en','set-lock-acct-en','set-oidc-en','set-ldap-en','set-ntf-en'].forEach(id=>{const el=$(id);if(el)el.addEventListener('change',syncGates);});
+document.querySelectorAll('.ntf-app-en').forEach(en=>en.addEventListener('change',syncGates));
+function guardSwitch(id,dir){
+  const el=$(id); if(!el)return;
+  el.addEventListener('change',async()=>{
+    const target=el.checked;
+    const dangerous=(dir==='on'&&target)||(dir==='off'&&!target);
+    if(!dangerous)return;
+    el.checked=!target;
+    const lab=el.closest('label'); const name=lab?lab.textContent.trim():id;
+    const ok=await openConfirm(t(dir==='on'?'set.confirm_on':'set.confirm_off').replace('{n}',name),t(dir==='on'?'set.confirm_enable':'set.confirm_disable'),dir==='off');
+    if(ok){el.checked=target;markSettingsDirty();syncGates();}
+  });
+}
+['set-allowreg','set-allowrc','set-trustproxy','set-oidc-auto','set-ldap-auto'].forEach(id=>guardSwitch(id,'on'));
+['set-mustlogin','set-mfareq','set-lock-ip-en','set-lock-acct-en','set-oidc-en','set-ldap-en'].forEach(id=>guardSwitch(id,'off'));
 let tplTimer=null, tplLastBytes=0, tplLastTime=0, tplSpeed=0;
 function fmtMB(n){return (n/1048576).toFixed(2)+' MB';}
 function fmtSpeed(bps){return bps>=1048576?(bps/1048576).toFixed(2)+' MB/s':(bps/1024).toFixed(0)+' KB/s';}

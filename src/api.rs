@@ -92,7 +92,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.9";
+const PRO_VERSION: &str = "1.0.10";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -7869,6 +7869,9 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         return forbidden();
     }
     let tpl_ready = st.templates_dir.join("rustdesk-windows.exe").exists();
+    // Effective lock values (env defaults merged with stored rows):
+    // returning the raw rows left the inputs blank when unset.
+    let lock_cfg = current_lock_cfg(&st).await;
     let mirror_on = mirror_enabled_setting(
         &get_setting(&st.pool, "github_mirror_enabled").await,
         download_region(),
@@ -7889,11 +7892,11 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
                 }),
                 "lock_ip_enabled": get_setting(&st.pool, "lock_ip_enabled").await != "0",
                 "lock_account_enabled": get_setting(&st.pool, "lock_account_enabled").await != "0",
-                "lock_ip_max": get_setting(&st.pool, "lock_ip_max").await,
-                "lock_account_max": get_setting(&st.pool, "lock_account_max").await,
-                "lock_window_secs": get_setting(&st.pool, "lock_window_secs").await,
-                "lock_ip_secs": get_setting(&st.pool, "lock_ip_secs").await,
-                "lock_account_secs": get_setting(&st.pool, "lock_account_secs").await,
+                "lock_ip_max": lock_cfg.ip_max.to_string(),
+                "lock_account_max": lock_cfg.acct_max.to_string(),
+                "lock_window_secs": lock_cfg.window.to_string(),
+                "lock_ip_secs": lock_cfg.ip_secs.to_string(),
+                "lock_account_secs": lock_cfg.acct_secs.to_string(),
                 "op_log_retention_days": ({
                     let v = get_setting(&st.pool, "op_log_retention_days").await;
                     if v.is_empty() { "90".to_string() } else { v }
@@ -7963,6 +7966,21 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         settings.insert("notify_mp_secret_set".into(), json!(!get_setting(&st.pool, "notify_mp_secret").await.is_empty()));
         settings.insert("notify_mp_template_id".into(), json!(get_setting(&st.pool, "notify_mp_template_id").await));
         settings.insert("notify_mp_openid".into(), json!(get_setting(&st.pool, "notify_mp_openid").await));
+        // Console listen address: startup argument wins and the page
+        // is read-only then; otherwise the stored value (may be
+        // empty = console shares the API listener).
+        let console_arg = crate::common::get_arg("console-listen");
+        let (cip, cport) = if !console_arg.is_empty() {
+            match console_arg.parse::<SocketAddr>() {
+                Ok(a) => (a.ip().to_string(), a.port().to_string()),
+                Err(_) => (console_arg.clone(), String::new()),
+            }
+        } else {
+            (get_setting(&st.pool, "console_ip").await, get_setting(&st.pool, "console_port").await)
+        };
+        settings.insert("console_ip".into(), json!(cip));
+        settings.insert("console_port".into(), json!(cport));
+        settings.insert("console_arg".into(), json!(!console_arg.is_empty()));
     }
     jresp(StatusCode::OK, body)
 }
@@ -8007,6 +8025,63 @@ async fn settings_post(
                         &format!("{key} 需为 {lo}–{hi} 的整数，未保存"),
                     )
                 }
+            }
+        }
+    }
+    // Console listen address: validate + trial-bind before saving
+    // anything, so a bad IP/port never lands in the database. The
+    // trial bind is skipped when it matches the address this
+    // process already listens on (it would report "in use" by us).
+    let mut console_restart: Option<String> = None;
+    if crate::common::get_arg("console-listen").is_empty()
+        && (v.get("console_ip").is_some() || v.get("console_port").is_some())
+    {
+        let ip_s = sfield(&v, "console_ip").trim().to_string();
+        let port_n = v.get("console_port").and_then(|x| x.as_i64());
+        if !ip_s.is_empty() || port_n.is_some() {
+            let ip: std::net::IpAddr = match ip_s.parse() {
+                Ok(ip) => ip,
+                Err(_) => {
+                    return err_resp(
+                        StatusCode::BAD_REQUEST,
+                        "控制台 IP 不是有效的 IP 地址，未保存",
+                    )
+                }
+            };
+            let port = match port_n {
+                Some(n) if (1..=65_535).contains(&n) => n as u16,
+                _ => {
+                    return err_resp(
+                        StatusCode::BAD_REQUEST,
+                        "控制台端口需为 1–65535 的整数，未保存",
+                    )
+                }
+            };
+            let want = SocketAddr::new(ip, port);
+            let cur_ip = get_setting(&st.pool, "console_ip").await;
+            let cur_port = get_setting(&st.pool, "console_port").await;
+            let same_as_stored = cur_ip == ip_s && cur_port == port.to_string();
+            if !same_as_stored {
+                if let Err(e) = bind_listener_with_v6_fallback(want) {
+                    return err_resp(
+                        StatusCode::BAD_REQUEST,
+                        &format!("控制台地址 {want} 无法绑定（{e}），未保存"),
+                    );
+                }
+            }
+            // Keep the previous value as the startup fallback.
+            if !cur_ip.is_empty() && !same_as_stored {
+                let _ = set_setting(&st.pool, "console_ip_prev", &cur_ip).await;
+                let _ = set_setting(&st.pool, "console_port_prev", &cur_port).await;
+            }
+            if let Err(e) = set_setting(&st.pool, "console_ip", &ip_s).await {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+            if let Err(e) = set_setting(&st.pool, "console_port", &port.to_string()).await {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+            if !same_as_stored {
+                console_restart = Some(want.to_string());
             }
         }
     }
@@ -8199,7 +8274,7 @@ async fn settings_post(
     }
     cleanup_op_log(&st).await;
     log_op(&st, &u.username, &addr.ip().to_string(), "settings_save", "").await;
-    jresp(StatusCode::OK, json!({ "ok": true }))
+    jresp(StatusCode::OK, json!({ "ok": true, "console_restart": console_restart }))
 }
 
 /// Admin test push: uses form values when given, stored secrets
@@ -13344,6 +13419,46 @@ pub fn run(
         let addr: SocketAddr = listen
             .parse()
             .map_err(|e| anyhow::anyhow!("invalid api listen address: {e}"))?;
+        // Console address from the console page (stored settings)
+        // when no explicit --console-listen argument: trial-bind it;
+        // on failure fall back to the previous stored value, then to
+        // sharing the API listener, logging each step so a bad saved
+        // address can never lock the admin out of the console.
+        let console_listen = if console_listen.is_empty() {
+            let mut chosen = String::new();
+            for (ik, pk) in [("console_ip", "console_port"), ("console_ip_prev", "console_port_prev")] {
+                let ip_s = get_setting(&state.pool, ik).await;
+                let port_s = get_setting(&state.pool, pk).await;
+                if ip_s.is_empty() || port_s.is_empty() {
+                    continue;
+                }
+                match (ip_s.parse::<std::net::IpAddr>(), port_s.parse::<u16>()) {
+                    (Ok(ip), Ok(port)) => {
+                        let want = SocketAddr::new(ip, port);
+                        match bind_listener_with_v6_fallback(want) {
+                            Ok(_) => {
+                                chosen = want.to_string();
+                                break;
+                            }
+                            Err(e) => {
+                                log::error!(
+                                    "stored console address {want} cannot bind ({e}); trying fallback"
+                                );
+                            }
+                        }
+                    }
+                    _ => log::error!("stored console address {ip_s}:{port_s} is invalid; trying fallback"),
+                }
+            }
+            if chosen.is_empty()
+                && !get_setting(&state.pool, "console_ip").await.is_empty()
+            {
+                log::error!("no stored console address could bind; console shares the API listener");
+            }
+            chosen
+        } else {
+            console_listen
+        };
         if console_listen.is_empty() {
             log::info!("api/web console service listening on {addr}");
             serve_router(build_router(state), addr, tls).await?;
@@ -14069,7 +14184,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 9, 1));
+        assert_eq!(current_pro_version(), (1, 0, 10, 1));
     }
 
     #[test]
