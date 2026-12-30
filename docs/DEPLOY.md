@@ -964,6 +964,17 @@ curl -s -X POST http://203.0.113.10:21114/api/admin/update/restart \
 
 **其他管理接口**（控制台页面内部使用）：`GET /api/admin/overview`（概览统计）、`GET /api/admin/users` 与 `POST /api/admin/users`（新建用户）、`POST /api/admin/users/:name/password`、`POST /api/admin/users/:name/:action`（用户管理）、`POST /api/auth/change-password`（自助改密码，任意登录用户）、`GET/POST /api/admin/settings`（服务器配置）、`POST /api/admin/template/download` 与 `GET /api/admin/template/status`（模板下载）。这几个接口的字段以控制台页面的实际调用为准，不再逐一列出。
 
+## 邮件（SMTP）
+
+服务器配置「邮件配置」页填写 SMTP 主机、端口、加密方式、账号、密码
+与发件人后，开启邮件告警并填写收件人（多个逗号或换行分隔），登录
+事件、设备上线/下线、新设备三类事件即可发送到邮箱；三类事件开关在
+「消息推送」页，邮件告警受启用推送总开关控制。常用组合：465 端口选
+SSL/TLS，587 端口选 STARTTLS；加密方式选「无」时账号密码明文传输，
+仅限内网可信链路。SMTP 密码加密存储、界面不回显，留空不改，可显式
+清除。发件域名建议配置 SPF 与 DKIM 记录，否则告警邮件容易进垃圾箱
+或被拒收。用户邮箱在个人配置绑定，管理员在用户列表可见。
+
 ## 日志
 
 - hbbs / hbbr 运行时同时输出到终端和文件：程序目录下自动生成

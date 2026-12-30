@@ -508,9 +508,9 @@ const I18N={zh:{
 'nav.collapse':'收起侧边栏',
 'nav.expand':'展开侧边栏','nav.label':'主导航',
 'nav.relays':'中继节点','nav.logs':'日志管理',
-'nav.groups':'设备分组','nav.cfg-basic':'基本配置','nav.cfg-db':'数据库配置','nav.cfg-security':'安全配置','nav.cfg-push':'消息推送','nav.cfg-sso':'单点登录(SSO)','nav.cfg-ldap':'企业LDAP/AD配置',
+'nav.groups':'设备分组','nav.cfg-basic':'基本配置','nav.cfg-db':'数据库配置','nav.cfg-security':'安全配置','nav.cfg-push':'消息推送','nav.cfg-sso':'单点登录(SSO)','nav.cfg-ldap':'企业LDAP/AD配置','nav.cfg-email':'邮件配置',
 'nav.usermgmt':'用户管理','nav.ugroups':'用户组','nav.perms':'权限管理','nav.devmgmt':'设备管理','nav.auditmgmt':'审计管理',
-'ntf.not_enabled':'消息推送未启用','set.console_ip':'控制台 IP','set.console_port':'控制台端口','set.console_all':'0.0.0.0（所有网卡）','set.console_local':'127.0.0.1（仅本机）','set.console_restart':'控制台地址已保存，重启服务端后生效：','set.console_arg':'控制台地址由启动参数 --console-listen 指定，界面只读','set.confirm_on':'确定开启「{n}」吗？','set.confirm_off':'确定关闭「{n}」吗？','set.confirm_enable':'确认开启','set.confirm_disable':'确认关闭','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
+'ntf.not_enabled':'消息推送未启用','mail.alert':'邮件告警','mail.recipients':'收件人（多个逗号或换行分隔）','mail.host':'SMTP 主机','mail.port':'SMTP 端口','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'无（明文）','mail.username':'SMTP 账号','mail.password':'SMTP 密码','mail.from':'发件人','mail.clear_password':'清除已保存密码','mail.clear_confirm':'确定清除已保存的 SMTP 密码吗？保存配置后生效。','mail.enc_none_confirm':'加密方式为「无」时，SMTP 账号密码将明文传输。确定使用吗？','mail.test_ok':'测试邮件已发送','mail.test_fail':'测试邮件失败：','usr.email':'邮箱','profile.email':'绑定邮箱','profile.email_none':'未绑定','profile.email_ok':'邮箱已保存','log.act.email_update':'修改邮箱','set.console_ip':'控制台 IP','set.console_port':'控制台端口','set.console_all':'0.0.0.0（所有网卡）','set.console_local':'127.0.0.1（仅本机）','set.console_restart':'控制台地址已保存，重启服务端后生效：','set.console_arg':'控制台地址由启动参数 --console-listen 指定，界面只读','set.confirm_on':'确定开启「{n}」吗？','set.confirm_off':'确定关闭「{n}」吗？','set.confirm_enable':'确认开启','set.confirm_disable':'确认关闭','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
 'grp.title':'设备分组','grp.strict':'严格模式（所有设备仅归属人、管理员与被授权者可连接）',
 'grp.dg_title':'设备组','grp.ug_title':'用户组','grp.grant_title':'权限管理',
 'grp.name':'名称','grp.note':'备注','grp.devices':'设备数','grp.grants':'授权数','grp.members':'成员',
@@ -742,9 +742,9 @@ const I18N={zh:{
 'nav.collapse':'Collapse sidebar',
 'nav.expand':'Expand sidebar','nav.label':'Main navigation',
 'nav.relays':'Relay Nodes','nav.logs':'Log Management',
-'nav.groups':'Device Groups','nav.cfg-basic':'Basic Configuration','nav.cfg-db':'Database Configuration','nav.cfg-security':'Security Configuration','nav.cfg-push':'Notifications','nav.cfg-sso':'Single Sign-On (SSO)','nav.cfg-ldap':'Enterprise LDAP/AD',
+'nav.groups':'Device Groups','nav.cfg-basic':'Basic Configuration','nav.cfg-db':'Database Configuration','nav.cfg-security':'Security Configuration','nav.cfg-push':'Notifications','nav.cfg-sso':'Single Sign-On (SSO)','nav.cfg-ldap':'Enterprise LDAP/AD','nav.cfg-email':'Email Configuration',
 'nav.usermgmt':'User Management','nav.ugroups':'User Groups','nav.perms':'Permissions','nav.devmgmt':'Device Management','nav.auditmgmt':'Audit Management',
-'ntf.not_enabled':'Notifications are not enabled','set.console_ip':'Console IP','set.console_port':'Console port','set.console_all':'0.0.0.0 (all interfaces)','set.console_local':'127.0.0.1 (this machine only)','set.console_restart':'Console address saved; restart the server to apply: ','set.console_arg':'Console address is set by the --console-listen startup argument (read-only here)','set.confirm_on':'Enable "{n}"?','set.confirm_off':'Disable "{n}"?','set.confirm_enable':'Enable','set.confirm_disable':'Disable','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
+'ntf.not_enabled':'Notifications are not enabled','mail.alert':'Email alerts','mail.recipients':'Recipients (comma or newline separated)','mail.host':'SMTP host','mail.port':'SMTP port','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'None (plain)','mail.username':'SMTP username','mail.password':'SMTP password','mail.from':'Sender','mail.clear_password':'Clear saved password','mail.clear_confirm':'Clear the saved SMTP password? It takes effect when you save.','mail.enc_none_confirm':'With encryption set to None, the SMTP username and password are sent in plain text. Continue?','mail.test_ok':'Test email sent','mail.test_fail':'Test email failed: ','usr.email':'Email','profile.email':'Email','profile.email_none':'Not set','profile.email_ok':'Email saved','log.act.email_update':'Update email','set.console_ip':'Console IP','set.console_port':'Console port','set.console_all':'0.0.0.0 (all interfaces)','set.console_local':'127.0.0.1 (this machine only)','set.console_restart':'Console address saved; restart the server to apply: ','set.console_arg':'Console address is set by the --console-listen startup argument (read-only here)','set.confirm_on':'Enable "{n}"?','set.confirm_off':'Disable "{n}"?','set.confirm_enable':'Enable','set.confirm_disable':'Disable','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
 'grp.title':'Device Groups','grp.strict':'Strict mode (only owners, admins and granted users may connect)',
 'grp.dg_title':'Device Groups','grp.ug_title':'User Groups','grp.grant_title':'Permissions',
 'grp.name':'Name','grp.note':'Note','grp.devices':'Devices','grp.grants':'Grants','grp.members':'Members',
@@ -2695,6 +2695,7 @@ var qrcode = function() {
 <button type="button" data-s="cfg-security" class="nav-subitem adminonly" title="安全配置" data-i18n-title="nav.cfg-security"><span class="nav-label" data-i18n="nav.cfg-security">安全配置</span></button>
 <button type="button" data-s="cfg-sso" class="nav-subitem adminonly" title="单点登录(SSO)" data-i18n-title="nav.cfg-sso"><span class="nav-label" data-i18n="nav.cfg-sso">单点登录(SSO)</span></button>
 <button type="button" data-s="cfg-ldap" class="nav-subitem adminonly" title="企业LDAP/AD配置" data-i18n-title="nav.cfg-ldap"><span class="nav-label" data-i18n="nav.cfg-ldap">企业LDAP/AD配置</span></button>
+<button type="button" data-s="cfg-email" class="nav-subitem adminonly" title="邮件配置" data-i18n-title="nav.cfg-email"><span class="nav-label" data-i18n="nav.cfg-email">邮件配置</span></button>
 <button type="button" data-s="cfg-push" class="nav-subitem adminonly" title="消息推送" data-i18n-title="nav.cfg-push"><span class="nav-label" data-i18n="nav.cfg-push">消息推送</span></button>
 <button type="button" data-s="genclient" class="nav-subitem" title="生成客户端" data-i18n-title="nav.genclient"><span class="nav-label" data-i18n="nav.genclient">生成客户端</span></button>
 <button type="button" data-s="tokens" class="nav-subitem" title="API key" data-i18n-title="nav.tokens"><span class="nav-label" data-i18n="nav.tokens">API key</span></button>
@@ -2717,7 +2718,7 @@ var qrcode = function() {
 <button type="button" data-s="logs" class="nav-subitem" title="日志管理" data-i18n-title="nav.logs"><span class="nav-label" data-i18n="nav.logs">日志管理</span></button>
 </div>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.10</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.11</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2788,6 +2789,12 @@ var qrcode = function() {
 <div class="profile-col">
 <div class="card account-card"><span id="profile-av"></span><div class="account-meta"><div class="account-name" id="profile-name"></div><div class="muted" id="profile-role"></div></div>
 <button class="ghost" id="avamenu" data-i18n="av.title">修改头像</button></div>
+<div class="card" id="email-card">
+<div class="mfa-row"><span style="flex:1"><span data-i18n="profile.email">绑定邮箱</span><span class="muted" id="profile-email" style="margin-inline-start:10px"></span></span><button type="button" class="linkbtn" id="email-toggle" aria-expanded="false" data-i18n="pwd.open">修改</button></div>
+<div class="err" id="email-err"></div><div class="ok" id="email-ok"></div>
+<div id="email-form" style="display:none">
+<div class="field-row set-row"><label for="email-input" data-i18n="usr.email">邮箱</label><input class="mono" id="email-input" type="email" autocomplete="email" placeholder="name@example.com" style="width:min(320px,100%)"></div>
+<div><button id="email-submit" data-i18n="dev.save">保存</button> <button class="ghost" id="email-cancel" data-i18n="app.cancel">取消</button></div></div></div>
 <div class="card" id="pwd-card">
 <div class="mfa-row"><span id="pwd-status" data-i18n="pwd.title">修改密码</span><button type="button" class="linkbtn" id="pwd-toggle" aria-expanded="false" data-i18n="pwd.open">修改</button></div>
 <div class="err" id="pwd-err"></div><div class="ok" id="pwd-ok"></div>
@@ -3093,6 +3100,21 @@ var qrcode = function() {
 <div class="field-row set-row"><label for="set-ldap-gmap" data-i18n="sso.group_map">AD 组映射（一行一条：组DN = 用户组名）</label><textarea class="mono" id="set-ldap-gmap" rows="4" style="width:min(640px,100%)" placeholder="cn=ops,ou=groups,dc=example,dc=com = 运维"></textarea></div>
 </div>
 </section>
+<section id="s-cfg-email">
+<div class="card"><div class="set-savebar"><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
+<div class="err set-err"></div><div class="ok set-ok"></div>
+<h2 style="margin-top:20px" data-i18n="nav.cfg-email">邮件配置</h2>
+<div class="set-item"><label class="switch-row mail-alert-switch"><input type="checkbox" id="set-mail-en"> <span data-i18n="mail.alert">邮件告警</span></label></div>
+<div class="field-row set-row" id="mail-recipients-row"><label for="set-mail-recipients" data-i18n="mail.recipients">收件人（多个逗号或换行分隔）</label><textarea class="mono" id="set-mail-recipients" rows="3" placeholder="ops@example.com" style="width:min(440px,100%)"></textarea></div>
+<div class="field-row set-row"><label for="set-smtp-host" data-i18n="mail.host">SMTP 主机</label><input class="mono" id="set-smtp-host" placeholder="smtp.example.com" style="width:min(320px,100%)"></div>
+<div class="field-row set-row"><label for="set-smtp-port" data-i18n="mail.port">SMTP 端口</label><input id="set-smtp-port" type="number" min="1" max="65535"></div>
+<div class="field-row set-row"><label for="set-smtp-enc" data-i18n="sso.encryption">加密方式</label><select id="set-smtp-enc"><option value="ssl" data-i18n="mail.enc_ssl">SSL/TLS</option><option value="starttls" data-i18n="mail.enc_starttls">STARTTLS</option><option value="none" data-i18n="mail.enc_none">无（明文）</option></select></div>
+<div class="field-row set-row"><label for="set-smtp-user" data-i18n="mail.username">SMTP 账号</label><input class="mono" id="set-smtp-user" autocomplete="username" style="width:min(320px,100%)"></div>
+<div class="field-row set-row"><label for="set-smtp-pass" data-i18n="mail.password">SMTP 密码</label><span style="display:inline-flex;gap:8px;align-items:center"><input class="mono" id="set-smtp-pass" type="password" autocomplete="new-password" style="width:min(320px,100%)"><button type="button" class="linkbtn" id="mail-pw-clear" style="display:none" data-i18n="mail.clear_password">清除已保存密码</button></span></div>
+<div class="field-row set-row"><label for="set-smtp-from" data-i18n="mail.from">发件人</label><input class="mono" id="set-smtp-from" placeholder="VantDesk &lt;alerts@example.com&gt;" style="width:min(360px,100%)"></div>
+<p style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 0"><button type="button" class="ghost" id="mail-test" data-i18n="ntf.test">测试发送</button></p>
+</div>
+</section>
 <section id="s-cfg-push">
 <div class="card"><div class="set-savebar"><span class="set-dirty" data-i18n="set.unsaved">有未保存更改</span><button type="button" class="set-save-btn" data-i18n="set.save">保存配置</button></div>
 <div class="err set-err"></div><div class="ok set-ok"></div>
@@ -3218,8 +3240,8 @@ async function init(){
 window.__onLangChange=()=>{
   syncThemeBtn();syncLangBtn();pwdRender();
   if(ME)$('who').textContent=ME.username+(ME.is_admin?t('app.who_admin'):'');
-  const active=document.querySelector('nav button.active');
-  const s=active?active.dataset.s:'overview';
+  const active=document.querySelector('nav button[data-s].active');
+  const s=(active&&active.dataset.s)||'overview';
   setTopTitle(s);applySbCollapsed();
   if(s==='overview')loadOverview(); if(s==='devices')loadDevices();
   if(s==='relays')loadDevices();
@@ -3236,11 +3258,11 @@ window.__onLangChange=()=>{
 // v38: hash routing — the console section lives in the URL (#/devices,
 // #/devices/relay-3), so a refresh or browser back/forward restores the
 // same view instead of always landing on overview.
-const SECTIONS=['overview','devices','groups','ugroups','perms','audit','users','tokens','genclient','cfg-basic','cfg-db','cfg-security','cfg-sso','cfg-ldap','cfg-push','relays','logs','profile'];
+const SECTIONS=['overview','devices','groups','ugroups','perms','audit','users','tokens','genclient','cfg-basic','cfg-db','cfg-security','cfg-sso','cfg-ldap','cfg-email','cfg-push','relays','logs','profile'];
 const OLD_HASH={'settings':'cfg-basic'};
 function sectionAllowed(s){
   if(SECTIONS.indexOf(s)<0)return false;
-  if(['overview','users','ugroups','perms','relays','groups','cfg-basic','cfg-db','cfg-security','cfg-sso','cfg-ldap','cfg-push'].indexOf(s)>=0)return !!(ME&&ME.is_admin);
+  if(['overview','users','ugroups','perms','relays','groups','cfg-basic','cfg-db','cfg-security','cfg-sso','cfg-ldap','cfg-email','cfg-push'].indexOf(s)>=0)return !!(ME&&ME.is_admin);
   return true;
 }
 function parseHash(){
@@ -3887,7 +3909,24 @@ function renderWhoAvatar(){
   const pr=$('profile-role'); if(pr)pr.textContent=ME.is_admin?t('usr.admin'):t('usr.regular');
   const un=$('um-name'); if(un)un.textContent=ME.username;
   const us=$('um-sub'); if(us)us.textContent=ME.is_admin?t('usr.admin'):t('usr.regular');
+  const pe=$('profile-email'); if(pe)pe.textContent=ME.email||t('profile.email_none');
 }
+$('email-toggle').onclick=()=>{
+  const f=$('email-form'); const open=f.style.display==='none';
+  f.style.display=open?'':'none';
+  $('email-toggle').setAttribute('aria-expanded',open?'true':'false');
+  $('email-toggle').textContent=t(open?'pwd.collapse':'pwd.open');
+  if(open)$('email-input').value=(ME&&ME.email)||'';
+};
+$('email-cancel').onclick=()=>{ $('email-form').style.display='none'; $('email-toggle').setAttribute('aria-expanded','false'); $('email-toggle').textContent=t('pwd.open'); };
+$('email-submit').onclick=async()=>{
+  $('email-err').textContent=''; $('email-ok').textContent='';
+  try{
+    const j=await api('/api/me/email',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email-input').value.trim()})});
+    if(j.ok){ ME.email=j.email; renderWhoAvatar(); $('email-ok').textContent=t('profile.email_ok'); $('email-cancel').onclick(); }
+    else $('email-err').textContent=j.error||t('app.failed');
+  }catch(e){ if(e.message!=='unauth')$('email-err').textContent=t('app.network_err'); }
+};
 $('avamenu').onclick=()=>{
   $('av-err').textContent='';
   $('av-grid').innerHTML=Object.keys(AV_PRESETS).map(k=>'<button type="button" class="av-opt'+(ME&&ME.avatar===k?' sel':'')+'" data-av="'+k+'" title="'+k+'">'+avatarHtml(k,44)+'</button>').join('');
@@ -3920,7 +3959,7 @@ $('av-file').onchange=()=>{
 
 // ---- log management ----
 let LOG_PAGE=1;
-const OP_ACTIONS=['login_ok','login_fail','logout','change_password','reset_password','create_user','delete_user','settings_save','gen_client','delete_gen_client','delete_token','delete_relay','unlock','oplog_clear','device_bind','device_unbind','mfa_enable','mfa_disable','mfa_recovery','mfa_reset'];
+const OP_ACTIONS=['login_ok','login_fail','logout','change_password','reset_password','create_user','delete_user','settings_save','gen_client','delete_gen_client','delete_token','delete_relay','unlock','oplog_clear','device_bind','device_unbind','mfa_enable','mfa_disable','mfa_recovery','mfa_reset','email_update'];
 (function(){
   const sel=$('log-action');
   OP_ACTIONS.forEach(a=>{const o=document.createElement('option');o.value=a;o.textContent='';o.dataset.i18n='log.act.'+a;sel.appendChild(o);});
@@ -4376,8 +4415,8 @@ async function loadUsers(){
   let j; try{ j=await api('/api/admin/users'); }catch(e){ if(e.message!=='unauth')loadFail($('user-list'),'loadUsers'); return; }
   if(!j.ok){ loadFail($('user-list'),'loadUsers',j.error); return; }
   USERS=j.users;
-  $('user-list').innerHTML=totalLine(j.users.length)+tableOpen(t('usr.title'),[t('usr.username'),t('usr.role'),t('usr.source'),t('usr.status'),t('usr.created'),t('usr.actions')],820,'','<colgroup><col style="width:20%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:20%"><col style="width:30%"></colgroup>')+
-    j.users.map((u,i)=>`<tr><td class="trunc" title="${esc(u.username)}">${avatarHtml(u.avatar,26)} ${esc(u.username)}</td><td><span class="badge">${u.is_admin?t('usr.admin'):t('usr.regular')}</span></td><td><span class="badge">${t('usr.src_'+(u.source||'local'))}</span></td><td>${u.disabled?'<span class="pill off">'+t('usr.disabled')+'</span>':'<span class="pill on">'+t('usr.active')+'</span>'}</td><td class="trunc" title="${esc(fmtTime(u.created_at))}">${fmtTime(u.created_at)}</td>
+  $('user-list').innerHTML=totalLine(j.users.length)+tableOpen(t('usr.title'),[t('usr.username'),t('usr.email'),t('usr.role'),t('usr.source'),t('usr.status'),t('usr.created'),t('usr.actions')],980,'','<colgroup><col style="width:16%"><col style="width:20%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:16%"><col style="width:24%"></colgroup>')+
+    j.users.map((u,i)=>`<tr><td class="trunc" title="${esc(u.username)}">${avatarHtml(u.avatar,26)} ${esc(u.username)}</td><td class="trunc" title="${esc(u.email||'')}">${esc(u.email||'-')}</td><td><span class="badge">${u.is_admin?t('usr.admin'):t('usr.regular')}</span></td><td><span class="badge">${t('usr.src_'+(u.source||'local'))}</span></td><td>${u.disabled?'<span class="pill off">'+t('usr.disabled')+'</span>':'<span class="pill on">'+t('usr.active')+'</span>'}</td><td class="trunc" title="${esc(fmtTime(u.created_at))}">${fmtTime(u.created_at)}</td>
     <td><button class="linkbtn" onclick="uact(USERS[${i}].username,'${u.disabled?'enable':'disable'}')">${u.disabled?t('usr.enable'):t('usr.disable')}</button>
     <button class="linkbtn" onclick="uact(USERS[${i}].username,'${u.is_admin?'unadmin':'admin'}')">${u.is_admin?t('usr.unadmin'):t('usr.make_admin')}</button>
     <button class="linkbtn" onclick="upwd(USERS[${i}].username)">${t('usr.reset_pwd')}</button>
@@ -4581,6 +4620,15 @@ async function loadSettings(){
   $('set-ntf-wcorp').value=S.notify_wecom_corp_id||''; $('set-ntf-wagent').value=S.notify_wecom_agent_id||'';
   $('set-ntf-wto').value=S.notify_wecom_touser||''; $('set-ntf-mpapp').value=S.notify_mp_app_id||'';
   $('set-ntf-mptpl').value=S.notify_mp_template_id||''; $('set-ntf-mpoid').value=S.notify_mp_openid||'';
+  $('set-mail-recipients').value=S.notify_email_recipients||'';
+  $('set-smtp-host').value=S.smtp_host||''; $('set-smtp-port').value=S.smtp_port||'465';
+  $('set-smtp-enc').value=S.smtp_encryption||'ssl'; $('set-smtp-enc').dataset.prev=$('set-smtp-enc').value;
+  $('set-smtp-user').value=S.smtp_username||''; $('set-smtp-from').value=S.smtp_from||'';
+  $('set-smtp-pass').value=''; $('set-smtp-pass').placeholder=S.smtp_password_set?t('sso.secret_set'):'';
+  $('mail-pw-clear').style.display=S.smtp_password_set?'':'none';
+  window.__smtpPwClear=false;
+  {const mailConfigured=!!(S.smtp_host&&S.notify_email_recipients&&S.smtp_from);
+   $('set-mail-en').checked=(S.notify_email_enabled===null||S.notify_email_enabled===undefined)?mailConfigured:!!S.notify_email_enabled;}
   const NTF_CONFIGURED={serverchan:!!S.notify_serverchan_key_set,dingtalk:!!S.notify_dingtalk_url_set,feishu:!!S.notify_feishu_url_set,'wecom-bot':!!S.notify_wecom_url_set,'wecom-app':!!(S.notify_wecom_corp_id&&S.notify_wecom_agent_id&&S.notify_wecom_secret_set),mp:!!(S.notify_mp_app_id&&S.notify_mp_secret_set&&S.notify_mp_template_id&&S.notify_mp_openid)};
   for(const app of NTF_APPS){const el=$('set-ntf-'+app+'-en');if(!el)continue;const v=S['notify_'+app.replace(/-/g,'_')+'_enabled'];el.checked=(v===null||v===undefined)?!!NTF_CONFIGURED[app]:!!v;}
   {const sel=$('set-console-ip'); const opts=(S.console_ip_options&&S.console_ip_options.length)?S.console_ip_options.slice():['0.0.0.0','127.0.0.1'];
@@ -4615,7 +4663,7 @@ async function saveSettings(){
     const __consoleChanged=(__cip!==__cl.ip||__cport!==__cl.port);
     const consoleIpSend=__consoleChanged?__cip:undefined;
     const consolePortSend=__consoleChanged?numOrUndef('set-console-port'):undefined;
-    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,trust_proxy_headers:$('set-trustproxy').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_serverchan_enabled:$('set-ntf-serverchan-en').checked,notify_dingtalk_enabled:$('set-ntf-dingtalk-en').checked,notify_feishu_enabled:$('set-ntf-feishu-en').checked,notify_wecom_bot_enabled:$('set-ntf-wecom-bot-en').checked,notify_wecom_app_enabled:$('set-ntf-wecom-app-en').checked,notify_mp_enabled:$('set-ntf-mp-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value,console_ip:consoleIpSend,console_port:consolePortSend})});
+    const j=await api('/api/admin/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_host:$('set-host').value,api_url_override:$('set-api').value,github_mirror:$('set-mirror').value,github_mirror_enabled:$('set-mirror-en').checked,allow_register:$('set-allowreg').checked,allow_remote_config:$('set-allowrc').checked,must_login:$('set-mustlogin').checked,trust_proxy_headers:$('set-trustproxy').checked,mfa_required:$('set-mfareq').checked,lock_strategy:$('set-lock-strategy').value,lock_ip_enabled:$('set-lock-ip-en').checked,lock_account_enabled:$('set-lock-acct-en').checked,lock_ip_max:numOrUndef('set-lock-ip-max'),lock_account_max:numOrUndef('set-lock-acct-max'),lock_window_secs:numOrUndef('set-lock-window'),lock_ip_secs:numOrUndef('set-lock-ip-secs'),lock_account_secs:numOrUndef('set-lock-acct-secs'),op_log_retention_days:numOrUndef('set-oplog-ret'),unbound_device_retention_days:numOrUndef('set-unbound-ret'),oidc_enabled:$('set-oidc-en').checked,oidc_auto_create:$('set-oidc-auto').checked,oidc_issuer:$('set-oidc-issuer').value,oidc_client_id:$('set-oidc-cid').value,oidc_client_secret:$('set-oidc-secret').value,oidc_scopes:$('set-oidc-scopes').value,oidc_username_claim:$('set-oidc-uclaim').value,oidc_admin_claim:$('set-oidc-aclaim').value,oidc_admin_value:$('set-oidc-avalue').value,ldap_enabled:$('set-ldap-en').checked,ldap_auto_create:$('set-ldap-auto').checked,ldap_host:$('set-ldap-host').value,ldap_port:numOrUndef('set-ldap-port'),ldap_encryption:$('set-ldap-enc').value,ldap_bind_dn:$('set-ldap-binddn').value,ldap_bind_password:$('set-ldap-bindpw').value,ldap_base_dn:$('set-ldap-base').value,ldap_filter:$('set-ldap-filter').value,ldap_username_attr:$('set-ldap-uattr').value,ldap_group_attr:$('set-ldap-gattr').value,ldap_admin_group:$('set-ldap-adming').value,ldap_group_map:$('set-ldap-gmap').value,notify_enabled:$('set-ntf-en').checked,notify_serverchan_enabled:$('set-ntf-serverchan-en').checked,notify_dingtalk_enabled:$('set-ntf-dingtalk-en').checked,notify_feishu_enabled:$('set-ntf-feishu-en').checked,notify_wecom_bot_enabled:$('set-ntf-wecom-bot-en').checked,notify_wecom_app_enabled:$('set-ntf-wecom-app-en').checked,notify_mp_enabled:$('set-ntf-mp-en').checked,notify_event_login:$('set-ntf-login').checked,notify_event_device:$('set-ntf-device').checked,notify_event_new_device:$('set-ntf-new').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value,notify_email_enabled:$('set-mail-en').checked,notify_email_recipients:$('set-mail-recipients').value,smtp_host:$('set-smtp-host').value,smtp_port:numOrUndef('set-smtp-port'),smtp_encryption:$('set-smtp-enc').value,smtp_username:$('set-smtp-user').value,smtp_password:$('set-smtp-pass').value,smtp_password_clear:!!window.__smtpPwClear,smtp_from:$('set-smtp-from').value,console_ip:consoleIpSend,console_port:consolePortSend})});
     if(j.ok){setOk(j.console_restart?(t('set.console_restart')+j.console_restart):t('set.saved'));clearSettingsDirty();loadSettings();}else{setErr(j.error||t('app.failed'));loadSettings();}
   }catch(e){ if(e.message!=='unauth')setErr(t('app.network_err')); }
   btns.forEach(b=>b.disabled=false);
@@ -4625,11 +4673,36 @@ document.addEventListener('click',async e=>{
   if(!e.target||e.target.id!=='ntf-test')return;
   const btn=e.target; btn.disabled=true; const old=btn.textContent; btn.textContent=t('ntf.testing');
   try{
-    const j=await api('/api/admin/notify/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notify_serverchan_enabled:$('set-ntf-serverchan-en').checked,notify_dingtalk_enabled:$('set-ntf-dingtalk-en').checked,notify_feishu_enabled:$('set-ntf-feishu-en').checked,notify_wecom_bot_enabled:$('set-ntf-wecom-bot-en').checked,notify_wecom_app_enabled:$('set-ntf-wecom-app-en').checked,notify_mp_enabled:$('set-ntf-mp-en').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value})});
+    const j=await api('/api/admin/notify/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notify_serverchan_enabled:$('set-ntf-serverchan-en').checked,notify_dingtalk_enabled:$('set-ntf-dingtalk-en').checked,notify_feishu_enabled:$('set-ntf-feishu-en').checked,notify_wecom_bot_enabled:$('set-ntf-wecom-bot-en').checked,notify_wecom_app_enabled:$('set-ntf-wecom-app-en').checked,notify_mp_enabled:$('set-ntf-mp-en').checked,notify_serverchan_key:$('set-ntf-sc').value,notify_dingtalk_url:$('set-ntf-dt').value,notify_dingtalk_secret:$('set-ntf-dts').value,notify_feishu_url:$('set-ntf-fs').value,notify_feishu_secret:$('set-ntf-fss').value,notify_wecom_url:$('set-ntf-wc').value,notify_wecom_corp_id:$('set-ntf-wcorp').value,notify_wecom_agent_id:$('set-ntf-wagent').value,notify_wecom_secret:$('set-ntf-wsecret').value,notify_wecom_touser:$('set-ntf-wto').value,notify_mp_app_id:$('set-ntf-mpapp').value,notify_mp_secret:$('set-ntf-mpsecret').value,notify_mp_template_id:$('set-ntf-mptpl').value,notify_mp_openid:$('set-ntf-mpoid').value,notify_email_enabled:$('set-mail-en').checked,notify_email_recipients:$('set-mail-recipients').value,smtp_host:$('set-smtp-host').value,smtp_port:parseInt($('set-smtp-port').value,10)||undefined,smtp_encryption:$('set-smtp-enc').value,smtp_username:$('set-smtp-user').value,smtp_password:$('set-smtp-pass').value,smtp_from:$('set-smtp-from').value})});
     if(j.ok){setOk(t('ntf.test_ok'));setErr('');}
     else{setErr(t('ntf.test_fail')+((j.results||[]).map(r=>r.channel+': '+r.detail).join('; ')||j.error||''));}
   }catch(err){ if(err.message!=='unauth')setErr(t('app.network_err')); }
   btn.disabled=false; btn.textContent=old;
+});
+document.addEventListener('click',async e=>{
+  if(!e.target||e.target.id!=='mail-test')return;
+  const btn=e.target; btn.disabled=true; const old=btn.textContent; btn.textContent=t('ntf.testing');
+  try{
+    const j=await api('/api/admin/email/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({notify_email_recipients:$('set-mail-recipients').value,smtp_host:$('set-smtp-host').value,smtp_port:parseInt($('set-smtp-port').value,10)||undefined,smtp_encryption:$('set-smtp-enc').value,smtp_username:$('set-smtp-user').value,smtp_password:$('set-smtp-pass').value,smtp_from:$('set-smtp-from').value})});
+    if(j.ok){setOk(t('mail.test_ok'));setErr('');}
+    else{setErr(t('mail.test_fail')+((j.results||[]).map(r=>r.detail).join('; ')||j.error||''));}
+  }catch(err){ if(err.message!=='unauth')setErr(t('app.network_err')); }
+  btn.disabled=false; btn.textContent=old;
+});
+$('mail-pw-clear').onclick=async()=>{
+  if(!(await openConfirm(t('mail.clear_confirm'),t('mail.clear_password'),true)))return;
+  window.__smtpPwClear=true;
+  $('set-smtp-pass').value=''; $('set-smtp-pass').placeholder='';
+  $('mail-pw-clear').style.display='none';
+  markSettingsDirty();
+};
+$('set-smtp-pass').addEventListener('input',()=>{ if($('set-smtp-pass').value)window.__smtpPwClear=false; });
+$('set-smtp-enc').addEventListener('change',async()=>{
+  const el=$('set-smtp-enc');
+  if(el.value!=='none'){ el.dataset.prev=el.value; return; }
+  const prev=el.dataset.prev||'ssl';
+  el.value=prev;
+  if(await openConfirm(t('mail.enc_none_confirm'),t('mail.enc_none'),true)){ el.value='none'; el.dataset.prev='none'; markSettingsDirty(); }
 });
 async function loadDatabase(){
   let j; try{ j=await api('/api/admin/database'); }catch(e){ return; }
@@ -4742,8 +4815,23 @@ function syncGates(){
     const on=master&&en&&en.checked;
     card.querySelectorAll('.ntf-app-body input, .ntf-app-body select, .ntf-app-body textarea').forEach(el=>el.disabled=!on);
   });
+  // Mail page: the alert switch rides the push master (clicking it
+  // while the master is off only toasts), recipients collapse/grey
+  // with the alert switch; SMTP transport fields stay editable
+  // either way so mail can be configured before alerts go live.
+  const mailOn=$('set-mail-en')&&$('set-mail-en').checked;
+  const recRow=$('mail-recipients-row');
+  if(recRow)recRow.style.display=mailOn?'':'none';
+  const rec=$('set-mail-recipients'); if(rec)rec.disabled=!mailOn;
+  const mailSw=document.querySelector('.mail-alert-switch');
+  if(mailSw)mailSw.style.opacity=master?'':'0.45';
+  const mailEn=$('set-mail-en'); if(mailEn)mailEn.setAttribute('aria-disabled',master?'false':'true');
 }
-['set-mirror-en','set-lock-ip-en','set-lock-acct-en','set-oidc-en','set-ldap-en','set-ntf-en'].forEach(id=>{const el=$(id);if(el)el.addEventListener('change',syncGates);});
+['set-mirror-en','set-lock-ip-en','set-lock-acct-en','set-oidc-en','set-ldap-en','set-ntf-en','set-mail-en'].forEach(id=>{const el=$(id);if(el)el.addEventListener('change',syncGates);});
+document.addEventListener('click',e=>{
+  const sw=e.target.closest?e.target.closest('.mail-alert-switch'):null;
+  if(sw&&!$('set-ntf-en').checked){e.preventDefault();e.stopImmediatePropagation();showToast(t('ntf.not_enabled'),'err');}
+},true);
 document.querySelectorAll('.ntf-app-en').forEach(en=>en.addEventListener('change',syncGates));
 function guardSwitch(id,dir){
   const el=$(id); if(!el)return;

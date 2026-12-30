@@ -92,7 +92,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.10";
+const PRO_VERSION: &str = "1.0.11";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -590,9 +590,31 @@ struct NotifyCfg {
     mp_secret: String,
     mp_template_id: String,
     mp_openid: String,
+    // v1.0.11 email channel + SMTP transport. The transport config is
+    // independent of the push master switch (future password-recovery
+    // mail reuses it); only the alert channel rides notify_event.
+    email_enabled: bool,
+    email_recipients: String,
+    smtp_host: String,
+    smtp_port: u16,
+    smtp_encryption: String,
+    smtp_username: String,
+    smtp_password: String,
+    smtp_from: String,
 }
 
 async fn load_notify_cfg(pool: &crate::db::DbPool) -> NotifyCfg {
+    let smtp_password = {
+        let enc = get_setting(pool, "smtp_password_enc").await;
+        if enc.is_empty() {
+            String::new()
+        } else {
+            let key = secret_key(pool, "vantdesk/smtp/v1").await;
+            mfa_decrypt(&key, &enc)
+                .and_then(|b| String::from_utf8(b).ok())
+                .unwrap_or_default()
+        }
+    };
     NotifyCfg {
         enabled: get_setting(pool, "notify_enabled").await == "1",
         event_login: get_setting(pool, "notify_event_login").await != "0",
@@ -618,7 +640,133 @@ async fn load_notify_cfg(pool: &crate::db::DbPool) -> NotifyCfg {
         mp_secret: get_setting(pool, "notify_mp_secret").await,
         mp_template_id: get_setting(pool, "notify_mp_template_id").await,
         mp_openid: get_setting(pool, "notify_mp_openid").await,
+        email_enabled: get_setting(pool, "notify_email_enabled").await != "0",
+        email_recipients: get_setting(pool, "notify_email_recipients").await,
+        smtp_host: get_setting(pool, "smtp_host").await,
+        smtp_port: get_setting(pool, "smtp_port")
+            .await
+            .trim()
+            .parse::<u16>()
+            .unwrap_or(465),
+        smtp_encryption: {
+            let v = get_setting(pool, "smtp_encryption").await;
+            if v.is_empty() { "ssl".to_string() } else { v }
+        },
+        smtp_username: get_setting(pool, "smtp_username").await,
+        smtp_password,
+        smtp_from: get_setting(pool, "smtp_from").await,
     }
+}
+
+/// Loose address check for console-entered mailboxes (user binding,
+/// alert recipients, sender): one @, dotted domain, no spaces.
+/// lettre re-validates strictly at send time.
+fn valid_email(addr: &str) -> bool {
+    let addr = addr.trim();
+    if addr.is_empty() || addr.len() > 254 || addr.chars().any(|c| c.is_whitespace()) {
+        return false;
+    }
+    let mut parts = addr.split('@');
+    let (local, domain) = match (parts.next(), parts.next(), parts.next()) {
+        (Some(l), Some(d), None) => (l, d),
+        _ => return false,
+    };
+    !local.is_empty()
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && domain
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// Alert recipients: comma / semicolon / newline separated.
+fn parse_recipients(raw: &str) -> Vec<String> {
+    raw.split(|c| matches!(c, ',' | ';' | '，' | '；' | '\n' | '\r'))
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect()
+}
+
+/// Sender may be a bare address or "Name <addr>".
+fn sender_addr(raw: &str) -> &str {
+    let raw = raw.trim();
+    match (raw.find('<'), raw.rfind('>')) {
+        (Some(a), Some(b)) if b > a => raw[a + 1..b].trim(),
+        _ => raw,
+    }
+}
+
+fn email_configured(cfg: &NotifyCfg) -> bool {
+    !cfg.smtp_host.trim().is_empty()
+        && !parse_recipients(&cfg.email_recipients).is_empty()
+        && valid_email(sender_addr(&cfg.smtp_from))
+}
+
+/// Cap concurrent SMTP sends so a login-failure flood cannot pile up
+/// connections; excess alert mail is dropped with a log line.
+fn smtp_semaphore() -> &'static tokio::sync::Semaphore {
+    static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEM.get_or_init(|| tokio::sync::Semaphore::new(2))
+}
+
+/// Send one message through the configured SMTP transport. Shared by
+/// the email alert channel and the console test send; password
+/// recovery (v1.0.12) will reuse it with its own recipients.
+async fn smtp_send(cfg: &NotifyCfg, title: &str, body: &str) -> Result<String, String> {
+    use lettre::transport::smtp::authentication::Credentials;
+    use lettre::transport::smtp::client::{Tls, TlsParameters};
+    use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+    let host = cfg.smtp_host.trim();
+    if host.is_empty() {
+        return Err("SMTP 主机未配置".to_string());
+    }
+    let recipients = parse_recipients(&cfg.email_recipients);
+    if recipients.is_empty() {
+        return Err("收件人未配置".to_string());
+    }
+    let from: lettre::message::Mailbox = cfg
+        .smtp_from
+        .trim()
+        .parse()
+        .map_err(|e| format!("发件人无效: {e}"))?;
+    let mut builder = Message::builder().from(from).subject(title);
+    for r in &recipients {
+        let mbox: lettre::message::Mailbox =
+            r.parse().map_err(|e| format!("收件人 {r} 无效: {e}"))?;
+        builder = builder.to(mbox);
+    }
+    let msg = builder
+        .body(body.to_string())
+        .map_err(|e| e.to_string())?;
+    let tls = match cfg.smtp_encryption.as_str() {
+        "none" => Tls::None,
+        "starttls" => Tls::Required(
+            TlsParameters::new(host.to_string()).map_err(|e| e.to_string())?,
+        ),
+        _ => Tls::Wrapper(
+            TlsParameters::new(host.to_string()).map_err(|e| e.to_string())?,
+        ),
+    };
+    let mut transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
+        .port(cfg.smtp_port)
+        .tls(tls)
+        .timeout(Some(std::time::Duration::from_secs(15)));
+    if !cfg.smtp_username.trim().is_empty() {
+        transport = transport.credentials(Credentials::new(
+            cfg.smtp_username.trim().to_string(),
+            cfg.smtp_password.clone(),
+        ));
+    }
+    let _permit = smtp_semaphore()
+        .try_acquire()
+        .map_err(|_| "SMTP 发送繁忙，已丢弃".to_string())?;
+    transport
+        .build()
+        .send(msg)
+        .await
+        .map(|r| format!("SMTP {}", r.code()))
+        .map_err(|e| e.to_string())
 }
 
 fn hmac_sha256_b64(key: &[u8], msg: &[u8]) -> String {
@@ -962,6 +1110,12 @@ async fn notify_send(cfg: &NotifyCfg, title: &str, body: &str) -> Vec<(String, b
         }
     }
     results.extend(notify_token_channels(cfg, title, body).await);
+    if cfg.email_enabled && email_configured(cfg) {
+        match smtp_send(cfg, title, body).await {
+            Ok(detail) => results.push(("email".to_string(), true, detail)),
+            Err(e) => results.push(("email".to_string(), false, e)),
+        }
+    }
     results
 }
 
@@ -1041,6 +1195,7 @@ async fn cleanup_op_log(st: &ApiState) {
 struct AuthUser {
     username: String,
     is_admin: bool,
+    email: String,
 }
 
 const SYSINFO_VER: &str = "1";
@@ -1301,6 +1456,17 @@ async fn init_db(path: &str) -> Result<crate::db::DbPool, String> {
             }
         }
     }
+    // v1.0.11: user mailbox (console binding; alert/recovery base).
+    // Same duplicate-column tolerance as the migrations above; the
+    // PG rewrite adds IF NOT EXISTS (see db::rewrite_pg).
+    for s in ["alter table users add column email text not null default ''"] {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
+            let msg = e.to_string();
+            if !crate::db::is_duplicate_column(&msg) {
+                return Err(msg);
+            }
+        }
+    }
     for s in [
         "create table if not exists mfa_recovery(username text not null, code_hash text not null, used_at integer not null default 0)",
         "create table if not exists mfa_pending(token_hash text primary key, username text not null, kind text not null, oidc_code text not null default '', expires_at integer not null)",
@@ -1468,7 +1634,7 @@ async fn verify_user(
     password: &str,
 ) -> Result<Option<AuthUser>, String> {
     let row = crate::db::query(
-        "select password_hash, is_admin, disabled from users where username=?",
+        "select password_hash, is_admin, disabled, email from users where username=?",
     )
     .bind(username)
     .fetch_optional(pool)
@@ -1491,11 +1657,12 @@ async fn verify_user(
     Ok(Some(AuthUser {
         username: username.to_string(),
         is_admin: is_admin != 0,
+        email: row.try_get("email").unwrap_or_default(),
     }))
 }
 
 async fn load_user(pool: &crate::db::DbPool, username: &str) -> Option<AuthUser> {
-    let row = crate::db::query("select is_admin, disabled from users where username=?")
+    let row = crate::db::query("select is_admin, disabled, email from users where username=?")
         .bind(username)
         .fetch_optional(pool)
         .await
@@ -1509,6 +1676,7 @@ async fn load_user(pool: &crate::db::DbPool, username: &str) -> Option<AuthUser>
     Some(AuthUser {
         username: username.to_string(),
         is_admin: is_admin != 0,
+        email: row.try_get("email").unwrap_or_default(),
     })
 }
 
@@ -1632,13 +1800,13 @@ async fn issue_client_token(
     Ok(token)
 }
 
-fn auth_body(username: &str, is_admin: bool, token: &str) -> Value {
+fn auth_body(username: &str, is_admin: bool, email: &str, token: &str) -> Value {
     json!({
         "access_token": token,
         "type": "access_token",
         "user": {
             "name": username,
-            "email": "",
+            "email": email,
             "note": "",
             "status": 1,
             "is_admin": is_admin,
@@ -1870,7 +2038,7 @@ async fn auth_query(
             ab_add_login_device(&st, &username, &device_id, &uuid, &Value::Null).await;
             jresp(
                 StatusCode::OK,
-                auth_body(&username, user.is_admin, &token),
+                auth_body(&username, user.is_admin, &user.email, &token),
             )
         }
         Err(e) => client_err(&e),
@@ -1926,7 +2094,7 @@ async fn password_login(
                         .await;
                     jresp(
                         StatusCode::OK,
-                        auth_body(&username, user.is_admin, &token),
+                        auth_body(&username, user.is_admin, &user.email, &token),
                     )
                 }
                 Err(e) => client_err(&e),
@@ -2453,7 +2621,7 @@ async fn client_users(
         None => return client_unauthorized(),
     };
     let rows = crate::db::query(
-        "select username, is_admin, disabled from users where disabled=0 order by created_at",
+        "select username, is_admin, disabled, email from users where disabled=0 order by created_at",
     )
     .fetch_all(&st.pool)
     .await;
@@ -2474,7 +2642,7 @@ async fn client_users(
             "name": name,
             "display_name": "",
             "avatar": "",
-            "email": "",
+            "email": r.try_get::<String, _>("email").unwrap_or_default(),
             "note": "",
             "status": 1,
             "is_admin": r.try_get::<i64, _>("is_admin").unwrap_or(0) != 0,
@@ -2504,7 +2672,7 @@ async fn current_user(
             "name": caller.username,
             "display_name": "",
             "avatar": "",
-            "email": "",
+            "email": caller.email,
             "note": "",
             "status": 1,
             "is_admin": caller.is_admin,
@@ -3050,23 +3218,30 @@ fn totp_match(secret: &[u8], code: &str, at: i64) -> Option<i64> {
     None
 }
 
-async fn mfa_key(st: &ApiState) -> [u8; 32] {
+/// AES-256-GCM key for a stored secret, derived from the server
+/// private key file (fallback: a random key kept in settings, for
+/// installs without the key file yet), domain-separated per use.
+async fn secret_key(pool: &crate::db::DbPool, domain: &str) -> [u8; 32] {
     let material = match tokio::fs::read("id_ed25519").await {
         Ok(b) if !b.is_empty() => b,
         _ => {
-            let mut k = get_setting(&st.pool, "mfa_key").await;
+            let mut k = get_setting(pool, "mfa_key").await;
             if k.is_empty() {
                 k = rand_hex(32);
-                let _ = set_setting(&st.pool, "mfa_key", &k).await;
+                let _ = set_setting(pool, "mfa_key", &k).await;
             }
             k.into_bytes()
         }
     };
-    // Domain-separation string from before the VantDesk rename;
-    // changing it would invalidate every bound MFA secret.
-    let mut data = b"rustdesk-server-pro/mfa/v1".to_vec();
+    let mut data = domain.as_bytes().to_vec();
     data.extend_from_slice(&material);
     sodiumoxide::crypto::hash::sha256::hash(&data).0
+}
+
+async fn mfa_key(st: &ApiState) -> [u8; 32] {
+    // Domain-separation string from before the VantDesk rename;
+    // changing it would invalidate every bound MFA secret.
+    secret_key(&st.pool, "rustdesk-server-pro/mfa/v1").await
 }
 
 fn mfa_encrypt(key: &[u8; 32], plain: &[u8]) -> String {
@@ -3684,6 +3859,14 @@ async fn sso_provision(
     Ok(AuthUser {
         username: username.to_string(),
         is_admin: admin,
+        email: crate::db::query("select email from users where username=?")
+            .bind(username)
+            .fetch_optional(&st.pool)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|r| r.try_get("email").ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -4146,10 +4329,42 @@ async fn me(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap) -> Resp
             let avatar = stored_avatar(&st, &u.username).await;
             jresp(
                 StatusCode::OK,
-                json!({ "ok": true, "username": u.username, "is_admin": u.is_admin, "avatar": avatar, "mfa_enabled": mfa_row(&st, &u.username).await.enabled, "mfa_required": mfa_required(&st).await }),
+                json!({ "ok": true, "username": u.username, "is_admin": u.is_admin, "email": u.email, "avatar": avatar, "mfa_enabled": mfa_row(&st, &u.username).await.enabled, "mfa_required": mfa_required(&st).await }),
             )
         }
         None => err_resp(StatusCode::UNAUTHORIZED, "未登录"),
+    }
+}
+
+/// Bind or change the caller's own mailbox (empty clears it).
+/// Format-checked here; ownership proof arrives with the recovery
+/// flow in a later version.
+async fn me_email(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    let v = parse_body(&body);
+    let email = sfield(&v, "email").trim().to_string();
+    if !email.is_empty() && !valid_email(&email) {
+        return err_resp(StatusCode::BAD_REQUEST, "邮箱格式不正确");
+    }
+    match crate::db::query("update users set email=? where username=?")
+        .bind(&email)
+        .bind(&u.username)
+        .execute(&st.pool)
+        .await
+    {
+        Ok(_) => {
+            log_op(&st, &u.username, &addr.ip().to_string(), "email_update", &email).await;
+            jresp(StatusCode::OK, json!({ "ok": true, "email": email }))
+        }
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }
 
@@ -4779,7 +4994,7 @@ async fn admin_users(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
         return forbidden();
     }
     let rows = crate::db::query(
-        "select username, is_admin, disabled, created_at, avatar, totp_enabled, source from users order by created_at",
+        "select username, is_admin, disabled, created_at, avatar, totp_enabled, source, email from users order by created_at",
     )
     .fetch_all(&st.pool)
     .await;
@@ -4800,6 +5015,7 @@ async fn admin_users(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
             "avatar": avatar,
             "mfa_enabled": r.try_get::<i64, _>("totp_enabled").unwrap_or(0) != 0,
             "source": r.try_get::<String, _>("source").unwrap_or_else(|_| "local".to_string()),
+            "email": r.try_get::<String, _>("email").unwrap_or_default(),
         }));
     }
     jresp(StatusCode::OK, json!({ "ok": true, "users": users }))
@@ -7966,6 +8182,25 @@ async fn settings_get(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         settings.insert("notify_mp_secret_set".into(), json!(!get_setting(&st.pool, "notify_mp_secret").await.is_empty()));
         settings.insert("notify_mp_template_id".into(), json!(get_setting(&st.pool, "notify_mp_template_id").await));
         settings.insert("notify_mp_openid".into(), json!(get_setting(&st.pool, "notify_mp_openid").await));
+        // v1.0.11 mail: SMTP transport + email alert channel. The
+        // password is AES-GCM encrypted at rest and never echoed.
+        {
+            let v = get_setting(&st.pool, "notify_email_enabled").await;
+            settings.insert("notify_email_enabled".into(), if v.is_empty() { json!(null) } else { json!(v != "0") });
+        }
+        settings.insert("notify_email_recipients".into(), json!(get_setting(&st.pool, "notify_email_recipients").await));
+        settings.insert("smtp_host".into(), json!(get_setting(&st.pool, "smtp_host").await));
+        settings.insert("smtp_port".into(), json!(({
+            let v = get_setting(&st.pool, "smtp_port").await;
+            if v.is_empty() { "465".to_string() } else { v }
+        })));
+        settings.insert("smtp_encryption".into(), json!(({
+            let v = get_setting(&st.pool, "smtp_encryption").await;
+            if v.is_empty() { "ssl".to_string() } else { v }
+        })));
+        settings.insert("smtp_username".into(), json!(get_setting(&st.pool, "smtp_username").await));
+        settings.insert("smtp_password_set".into(), json!(!get_setting(&st.pool, "smtp_password_enc").await.is_empty()));
+        settings.insert("smtp_from".into(), json!(get_setting(&st.pool, "smtp_from").await));
         // Console listen address: startup argument wins and the page
         // is read-only then; otherwise the stored value (may be
         // empty = console shares the API listener).
@@ -8013,6 +8248,7 @@ async fn settings_post(
         ("op_log_retention_days", 0, 3650),
         ("unbound_device_retention_days", 0, 3650),
         ("ldap_port", 1, 65_535),
+        ("smtp_port", 1, 65_535),
     ] {
         if let Some(x) = v.get(key) {
             if x.is_null() {
@@ -8027,6 +8263,32 @@ async fn settings_post(
                     )
                 }
             }
+        }
+    }
+    // Mail fields validated up front like the numbers above.
+    if let Some(enc) = v.get("smtp_encryption").and_then(|x| x.as_str()) {
+        if !matches!(enc, "ssl" | "starttls" | "none") {
+            return err_resp(StatusCode::BAD_REQUEST, "SMTP 加密方式无效，未保存");
+        }
+    }
+    if let Some(raw) = v.get("notify_email_recipients").and_then(|x| x.as_str()) {
+        for r in parse_recipients(raw) {
+            if !valid_email(&r) {
+                return err_resp(
+                    StatusCode::BAD_REQUEST,
+                    &format!("收件人 {r} 不是有效的邮箱，未保存"),
+                );
+            }
+        }
+    }
+    if let Some(from) = v.get("smtp_from").and_then(|x| x.as_str()) {
+        if !from.trim().is_empty() && !valid_email(sender_addr(from)) {
+            return err_resp(StatusCode::BAD_REQUEST, "发件人不是有效的邮箱，未保存");
+        }
+    }
+    if let Some(host) = v.get("smtp_host").and_then(|x| x.as_str()) {
+        if host.trim().chars().any(|c| c.is_whitespace()) {
+            return err_resp(StatusCode::BAD_REQUEST, "SMTP 主机无效，未保存");
         }
     }
     // Console listen address: validate + trial-bind before saving
@@ -8261,6 +8523,42 @@ async fn settings_post(
             }
         }
     }
+    // Mail (v1.0.11): transport fields + alert recipients stored as
+    // given (empty clears); the password is encrypted, empty keeps
+    // the stored one, smtp_password_clear removes it explicitly.
+    if let Some(b) = v.get("notify_email_enabled").and_then(|x| x.as_bool()) {
+        if let Err(e) = set_setting(&st.pool, "notify_email_enabled", if b { "1" } else { "0" }).await {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+        }
+    }
+    for key in ["notify_email_recipients", "smtp_host", "smtp_encryption", "smtp_username", "smtp_from"] {
+        if let Some(val) = v.get(key).and_then(|x| x.as_str()) {
+            if let Err(e) = set_setting(&st.pool, key, val.trim()).await {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+        }
+    }
+    if let Some(n) = v.get("smtp_port").and_then(|x| x.as_i64()) {
+        if let Err(e) = set_setting(&st.pool, "smtp_port", &n.to_string()).await {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+        }
+    }
+    if v.get("smtp_password_clear").and_then(|x| x.as_bool()) == Some(true) {
+        if let Err(e) = set_setting(&st.pool, "smtp_password_enc", "").await {
+            return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+        }
+    } else if let Some(pw) = v.get("smtp_password").and_then(|x| x.as_str()) {
+        if !pw.is_empty() {
+            let key = secret_key(&st.pool, "vantdesk/smtp/v1").await;
+            let enc = mfa_encrypt(&key, pw.as_bytes());
+            if enc.is_empty() {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "SMTP 密码加密失败，未保存");
+            }
+            if let Err(e) = set_setting(&st.pool, "smtp_password_enc", &enc).await {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
+            }
+        }
+    }
     if let Some(b) = v.get("trust_proxy_headers").and_then(|x| x.as_bool()) {
         if let Err(e) = set_setting(&st.pool, "trust_proxy_headers", if b { "1" } else { "0" }).await {
             return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e);
@@ -8326,6 +8624,7 @@ async fn notify_test(
     pick(&mut cfg.mp_secret, "notify_mp_secret");
     pick(&mut cfg.mp_template_id, "notify_mp_template_id");
     pick(&mut cfg.mp_openid, "notify_mp_openid");
+    apply_mail_form(&mut cfg, &v);
     let results = notify_send(&cfg, "VantDesk 测试推送", "推送配置正常。").await;
     if results.is_empty() {
         return err_resp(StatusCode::BAD_REQUEST, "未配置任何推送渠道");
@@ -8336,6 +8635,63 @@ async fn notify_test(
         .collect();
     let all_ok = results.iter().all(|(_, ok, _)| *ok);
     jresp(StatusCode::OK, json!({ "ok": all_ok, "results": items }))
+}
+
+/// Form overrides for the mail fields (shared by both test sends):
+/// non-empty form values win, stored values fill the rest, so the
+/// admin can verify before saving. The password follows the same
+/// rule and is never echoed back.
+fn apply_mail_form(cfg: &mut NotifyCfg, v: &Value) {
+    if let Some(b) = v.get("notify_email_enabled").and_then(|x| x.as_bool()) {
+        cfg.email_enabled = b;
+    }
+    for (slot, key) in [
+        (&mut cfg.email_recipients, "notify_email_recipients"),
+        (&mut cfg.smtp_host, "smtp_host"),
+        (&mut cfg.smtp_encryption, "smtp_encryption"),
+        (&mut cfg.smtp_username, "smtp_username"),
+        (&mut cfg.smtp_password, "smtp_password"),
+        (&mut cfg.smtp_from, "smtp_from"),
+    ] {
+        let val = sfield(v, key);
+        if !val.trim().is_empty() {
+            *slot = val.trim().to_string();
+        }
+    }
+    if let Some(n) = v.get("smtp_port").and_then(|x| x.as_i64()) {
+        if (1..=65_535).contains(&n) {
+            cfg.smtp_port = n as u16;
+        }
+    }
+}
+
+/// Admin mail test send (邮件配置 page): transport-level, so it runs
+/// regardless of the push master switch and the alert switch.
+async fn email_test(
+    Extension(st): Extension<Arc<ApiState>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    if !u.is_admin {
+        return forbidden();
+    }
+    let v = parse_body(&body);
+    let mut cfg = load_notify_cfg(&st.pool).await;
+    apply_mail_form(&mut cfg, &v);
+    match smtp_send(&cfg, "VantDesk 测试邮件", "邮件配置正常。").await {
+        Ok(detail) => jresp(
+            StatusCode::OK,
+            json!({ "ok": true, "results": [{ "channel": "email", "ok": true, "detail": detail }] }),
+        ),
+        Err(e) => jresp(
+            StatusCode::OK,
+            json!({ "ok": false, "results": [{ "channel": "email", "ok": false, "detail": e }] }),
+        ),
+    }
 }
 
 // ------------------------------ log management ------------------------------
@@ -13039,6 +13395,7 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
             .route("/api/auth/change-password", post(change_password))
             .route("/api/me", get(me))
             .route("/api/me/avatar", patch(me_avatar))
+            .route("/api/me/email", patch(me_email))
             .route("/api/me/mfa", get(me_mfa))
             .route("/api/me/mfa/setup", post(me_mfa_setup))
             .route("/api/me/mfa/enable", post(me_mfa_enable))
@@ -13075,6 +13432,7 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
             .route("/api/admin/token-calls", get(admin_token_calls))
             .route("/api/admin/settings", get(settings_get).post(settings_post))
             .route("/api/admin/notify/test", post(notify_test))
+            .route("/api/admin/email/test", post(email_test))
             .route("/api/admin/database", get(database_get))
             .route("/api/admin/database/test", post(database_test))
             .route("/api/admin/database/migrate", post(database_migrate))
@@ -13569,6 +13927,30 @@ mod tests {
         assert!(reqs.iter().all(|r| r.0 != "dingtalk"));
         // Empty config: no channels.
         assert!(notify_requests(&NotifyCfg::default(), "t", "b", 0).is_empty());
+    }
+
+    #[test]
+    fn mail_address_parsing() {
+        assert!(valid_email("ops@example.com"));
+        assert!(!valid_email("ops@example"));
+        assert!(!valid_email("ops example.com"));
+        assert!(!valid_email("a@b@c.example.com"));
+        assert!(!valid_email(""));
+        assert_eq!(
+            parse_recipients("a@example.com, b@example.com\nc@example.com；d@example.com"),
+            vec!["a@example.com", "b@example.com", "c@example.com", "d@example.com"]
+        );
+        assert_eq!(sender_addr("VantDesk <alerts@example.com>"), "alerts@example.com");
+        assert_eq!(sender_addr("alerts@example.com"), "alerts@example.com");
+        let mut cfg = NotifyCfg {
+            smtp_host: "smtp.example.com".into(),
+            email_recipients: "ops@example.com".into(),
+            smtp_from: "alerts@example.com".into(),
+            ..Default::default()
+        };
+        assert!(email_configured(&cfg));
+        cfg.smtp_from = "not-an-address".into();
+        assert!(!email_configured(&cfg));
     }
 
     #[test]
@@ -14219,7 +14601,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 10, 1));
+        assert_eq!(current_pro_version(), (1, 0, 11, 1));
     }
 
     #[test]

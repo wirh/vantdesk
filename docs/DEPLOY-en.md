@@ -864,6 +864,22 @@ curl -s -X POST http://203.0.113.10:21114/api/admin/update/restart \
 
 **Other admin interfaces** (used internally by console pages): `GET /api/admin/overview` (overview statistics), `GET /api/admin/users` and `POST /api/admin/users` (create user), `POST /api/admin/users/:name/password`, `POST /api/admin/users/:name/:action` (user management), `POST /api/auth/change-password` (self-service password change, any logged-in user), `GET/POST /api/admin/settings` (server settings), `POST /api/admin/template/download` and `GET /api/admin/template/status` (template download). The fields of these interfaces follow the console pages' actual calls and are not listed one by one here.
 
+## Email (SMTP)
+
+Fill in the SMTP host, port, encryption, username, password, and
+sender on the Email Configuration page under Server Configuration,
+enable email alerts, and add recipients (comma or newline separated)
+to receive login, device online/offline, and new-device events by
+email; the three event switches live on the Notifications page and
+email alerts follow the notifications master switch. Common pairings:
+port 465 with SSL/TLS, port 587 with STARTTLS; encryption set to None
+sends the username and password in plain text and belongs on trusted
+internal links only. The SMTP password is stored encrypted and never
+echoed back; leaving it blank keeps the stored one, and it can be
+cleared explicitly. Publish SPF and DKIM records for the sender domain
+or alert mail is likely to land in spam or be rejected. Users bind
+their email address in their profile; admins see it in the user list.
+
 ## Logs
 
 - hbbs / hbbr output to both the terminal and files at runtime: `logs/hbbs.log` and `logs/hbbr.log` are generated automatically under the program directory (appended, never overwriting history).
