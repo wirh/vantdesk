@@ -12,6 +12,10 @@ VantDesk (formerly rustdesk-server-pro) is a self-hosted remote desktop server b
 | :---: | :---: |
 | ![Console device list](docs/images/console-devices-en.png) | ![Console device log](docs/images/console-logs-en.png) |
 
+## Quick deployment
+
+Docker image `tesx/vantdesk` (hbbs + hbbr in one deployment, no assembly); see [Docker deployment](#docker-deployment). Binary packages are on [Releases](https://github.com/wirh/vantdesk/releases).
+
 ## Extra features over the official open-source edition
 
 - **Account system**: registration / login (the first registered account becomes admin); console login protected by an image captcha; the official client signs in with the same account, and devices are auto-bound to their owner account

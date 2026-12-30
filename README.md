@@ -12,6 +12,10 @@ VantDesk（原 rustdesk-server-pro）是基于官方开源 [rustdesk-server](htt
 | :---: | :---: |
 | ![控制台设备列表](docs/images/console-devices.png) | ![控制台设备日志](docs/images/console-logs.png) |
 
+## 快速部署
+
+Docker 镜像 `tesx/vantdesk`（一体部署 hbbs + hbbr，无需拼装），部署方法见 [Docker 部署](#docker-部署)；二进制包见 [Releases](https://github.com/wirh/vantdesk/releases)。
+
 ## 相比官方开源版增加的功能
 
 - **账号系统**：注册 / 登录（首个注册账号即管理员），控制台登录带图形验证码；官方客户端可用同一账号登录，设备按账号自动绑定
