@@ -878,7 +878,16 @@ internal links only. The SMTP password is stored encrypted and never
 echoed back; leaving it blank keeps the stored one, and it can be
 cleared explicitly. Publish SPF and DKIM records for the sender domain
 or alert mail is likely to land in spam or be rejected. Users bind
-their email address in their profile; admins see it in the user list.
+their email address in their profile; it takes effect only after a
+6-digit code sent to that mailbox confirms ownership, and admins see
+the address and its verification state in the user list. Addresses
+bound before this version start unverified; saving again in the
+profile starts verification. Once SMTP is configured, "Forgot
+password" appears on the console sign-in page: local accounts reset
+their password with a code sent to the verified mailbox (10-minute
+validity, void after 5 wrong tries, one send per account per 60
+seconds), and all web sessions and client tokens are revoked on
+reset. SSO/LDAP and disabled accounts cannot recover this way.
 
 ## Logs
 

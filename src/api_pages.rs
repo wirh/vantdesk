@@ -510,7 +510,7 @@ const I18N={zh:{
 'nav.relays':'中继节点','nav.logs':'日志管理',
 'nav.groups':'设备分组','nav.cfg-basic':'基本配置','nav.cfg-db':'数据库配置','nav.cfg-security':'安全配置','nav.cfg-push':'消息推送','nav.cfg-sso':'单点登录(SSO)','nav.cfg-ldap':'企业LDAP/AD配置','nav.cfg-email':'邮件配置',
 'nav.usermgmt':'用户管理','nav.ugroups':'用户组','nav.perms':'权限管理','nav.devmgmt':'设备管理','nav.auditmgmt':'审计管理',
-'ntf.not_enabled':'消息推送未启用','mail.alert':'邮件告警','mail.recipients':'收件人（多个逗号或换行分隔）','mail.host':'SMTP 主机','mail.port':'SMTP 端口','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'无（明文）','mail.username':'SMTP 账号','mail.password':'SMTP 密码','mail.from':'发件人','mail.clear_password':'清除已保存密码','mail.clear_confirm':'确定清除已保存的 SMTP 密码吗？保存配置后生效。','mail.enc_none_confirm':'加密方式为「无」时，SMTP 账号密码将明文传输。确定使用吗？','mail.test_ok':'测试邮件已发送','mail.test_fail':'测试邮件失败：','usr.email':'邮箱','profile.email':'绑定邮箱','profile.email_none':'未绑定','profile.email_ok':'邮箱已保存','log.act.email_update':'修改邮箱','set.console_ip':'控制台 IP','set.console_port':'控制台端口','set.console_all':'0.0.0.0（所有网卡）','set.console_local':'127.0.0.1（仅本机）','set.console_restart':'控制台地址已保存，重启服务端后生效：','set.console_arg':'控制台地址由启动参数 --console-listen 指定，界面只读','set.confirm_on':'确定开启「{n}」吗？','set.confirm_off':'确定关闭「{n}」吗？','set.confirm_enable':'确认开启','set.confirm_disable':'确认关闭','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
+'ntf.not_enabled':'消息推送未启用','mail.alert':'邮件告警','mail.recipients':'收件人（多个逗号或换行分隔）','mail.host':'SMTP 主机','mail.port':'SMTP 端口','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'无（明文）','mail.username':'SMTP 账号','mail.password':'SMTP 密码','mail.from':'发件人','mail.clear_password':'清除已保存密码','mail.clear_confirm':'确定清除已保存的 SMTP 密码吗？保存配置后生效。','mail.enc_none_confirm':'加密方式为「无」时，SMTP 账号密码将明文传输。确定使用吗？','mail.test_ok':'测试邮件已发送','mail.test_fail':'测试邮件失败：','usr.email':'邮箱','profile.email':'绑定邮箱','profile.email_none':'未绑定','profile.email_ok':'邮箱已保存','profile.email_verified':'已验证','profile.email_unverified':'未验证','profile.email_sent':'验证码已发送到该邮箱','profile.email_code':'邮箱验证码','profile.email_verify':'验证并保存','profile.email_verify_ok':'邮箱已验证','auth.forgot':'忘记密码','auth.forgot_account':'用户名或已绑定邮箱','auth.forgot_send':'发送验证码','auth.forgot_sent':'如账号存在且已绑定邮箱，验证码已发送','auth.forgot_code':'邮箱验证码','auth.forgot_reset':'重置密码','auth.forgot_done':'密码已重置，请用新密码登录','auth.back_login':'返回登录','log.act.password_reset':'找回密码','log.act.email_update':'修改邮箱','set.console_ip':'控制台 IP','set.console_port':'控制台端口','set.console_all':'0.0.0.0（所有网卡）','set.console_local':'127.0.0.1（仅本机）','set.console_restart':'控制台地址已保存，重启服务端后生效：','set.console_arg':'控制台地址由启动参数 --console-listen 指定，界面只读','set.confirm_on':'确定开启「{n}」吗？','set.confirm_off':'确定关闭「{n}」吗？','set.confirm_enable':'确认开启','set.confirm_disable':'确认关闭','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
 'grp.title':'设备分组','grp.strict':'严格模式（所有设备仅归属人、管理员与被授权者可连接）',
 'grp.dg_title':'设备组','grp.ug_title':'用户组','grp.grant_title':'权限管理',
 'grp.name':'名称','grp.note':'备注','grp.devices':'设备数','grp.grants':'授权数','grp.members':'成员',
@@ -744,7 +744,7 @@ const I18N={zh:{
 'nav.relays':'Relay Nodes','nav.logs':'Log Management',
 'nav.groups':'Device Groups','nav.cfg-basic':'Basic Configuration','nav.cfg-db':'Database Configuration','nav.cfg-security':'Security Configuration','nav.cfg-push':'Notifications','nav.cfg-sso':'Single Sign-On (SSO)','nav.cfg-ldap':'Enterprise LDAP/AD','nav.cfg-email':'Email Configuration',
 'nav.usermgmt':'User Management','nav.ugroups':'User Groups','nav.perms':'Permissions','nav.devmgmt':'Device Management','nav.auditmgmt':'Audit Management',
-'ntf.not_enabled':'Notifications are not enabled','mail.alert':'Email alerts','mail.recipients':'Recipients (comma or newline separated)','mail.host':'SMTP host','mail.port':'SMTP port','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'None (plain)','mail.username':'SMTP username','mail.password':'SMTP password','mail.from':'Sender','mail.clear_password':'Clear saved password','mail.clear_confirm':'Clear the saved SMTP password? It takes effect when you save.','mail.enc_none_confirm':'With encryption set to None, the SMTP username and password are sent in plain text. Continue?','mail.test_ok':'Test email sent','mail.test_fail':'Test email failed: ','usr.email':'Email','profile.email':'Email','profile.email_none':'Not set','profile.email_ok':'Email saved','log.act.email_update':'Update email','set.console_ip':'Console IP','set.console_port':'Console port','set.console_all':'0.0.0.0 (all interfaces)','set.console_local':'127.0.0.1 (this machine only)','set.console_restart':'Console address saved; restart the server to apply: ','set.console_arg':'Console address is set by the --console-listen startup argument (read-only here)','set.confirm_on':'Enable "{n}"?','set.confirm_off':'Disable "{n}"?','set.confirm_enable':'Enable','set.confirm_disable':'Disable','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
+'ntf.not_enabled':'Notifications are not enabled','mail.alert':'Email alerts','mail.recipients':'Recipients (comma or newline separated)','mail.host':'SMTP host','mail.port':'SMTP port','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'None (plain)','mail.username':'SMTP username','mail.password':'SMTP password','mail.from':'Sender','mail.clear_password':'Clear saved password','mail.clear_confirm':'Clear the saved SMTP password? It takes effect when you save.','mail.enc_none_confirm':'With encryption set to None, the SMTP username and password are sent in plain text. Continue?','mail.test_ok':'Test email sent','mail.test_fail':'Test email failed: ','usr.email':'Email','profile.email':'Email','profile.email_none':'Not set','profile.email_ok':'Email saved','profile.email_verified':'Verified','profile.email_unverified':'Unverified','profile.email_sent':'Verification code sent to that mailbox','profile.email_code':'Email code','profile.email_verify':'Verify and save','profile.email_verify_ok':'Email verified','auth.forgot':'Forgot password','auth.forgot_account':'Username or bound email','auth.forgot_send':'Send code','auth.forgot_sent':'If the account exists and has a bound email, a code has been sent','auth.forgot_code':'Email code','auth.forgot_reset':'Reset password','auth.forgot_done':'Password reset; sign in with the new password','auth.back_login':'Back to sign in','log.act.password_reset':'Password recovery','log.act.email_update':'Update email','set.console_ip':'Console IP','set.console_port':'Console port','set.console_all':'0.0.0.0 (all interfaces)','set.console_local':'127.0.0.1 (this machine only)','set.console_restart':'Console address saved; restart the server to apply: ','set.console_arg':'Console address is set by the --console-listen startup argument (read-only here)','set.confirm_on':'Enable "{n}"?','set.confirm_off':'Disable "{n}"?','set.confirm_enable':'Enable','set.confirm_disable':'Disable','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
 'grp.title':'Device Groups','grp.strict':'Strict mode (only owners, admins and granted users may connect)',
 'grp.dg_title':'Device Groups','grp.ug_title':'User Groups','grp.grant_title':'Permissions',
 'grp.name':'Name','grp.note':'Note','grp.devices':'Devices','grp.grants':'Grants','grp.members':'Members',
@@ -966,6 +966,17 @@ pub fn login_page() -> String {
 <div id="mfa-step" style="display:none"><label data-i18n="mfa.code">验证码</label><input id="mfa-code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位验证码或恢复码" data-i18n-ph="mfa.code_ph"></div>
 <button id="btn" style="width:100%" data-i18n="auth.signin">登录</button>
 <p id="sso-row" style="display:none"><a href="/sso/login?kind=web"><button type="button" class="ghost" style="width:100%" data-i18n="auth.sso_btn">使用 SSO 登录</button></a></p>
+<p class="muted" id="forgot-row" style="display:none"><button type="button" id="forgot-open" class="linkbtn" data-i18n="auth.forgot">忘记密码</button></p>
+<div id="forgot-panel" style="display:none">
+<label class="req" data-i18n="auth.forgot_account">用户名或已绑定邮箱</label><input id="forgot-account" autocomplete="username">
+<button type="button" id="forgot-send" class="ghost" style="width:100%" data-i18n="auth.forgot_send">发送验证码</button>
+<div id="forgot-step2" style="display:none">
+<label class="req" data-i18n="auth.forgot_code">邮箱验证码</label><input id="forgot-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+<label class="req" data-i18n="auth.password_min">密码（至少 6 位）</label><input id="forgot-pwd" type="password" autocomplete="new-password" minlength="6">
+<button type="button" id="forgot-reset" style="width:100%" data-i18n="auth.forgot_reset">重置密码</button>
+</div>
+<p class="muted"><button type="button" id="forgot-close" class="linkbtn" data-i18n="auth.back_login">返回登录</button></p>
+</div>
 <p class="muted"><span data-i18n="auth.no_account">没有账号？</span><a href="/console/register" data-i18n="auth.signup">注册</a><span data-i18n="auth.first_admin">（首个注册用户自动成为管理员）</span></p>
 </div></div>
 <script>
@@ -1001,6 +1012,25 @@ u.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 p.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 c.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 applyI18n();syncCapMode();
+document.getElementById('forgot-open').onclick=()=>{document.getElementById('forgot-panel').style.display='';document.getElementById('forgot-account').value=u.value;document.getElementById('forgot-account').focus();};
+document.getElementById('forgot-close').onclick=()=>{document.getElementById('forgot-panel').style.display='none';document.getElementById('err').textContent='';};
+document.getElementById('forgot-send').onclick=async()=>{
+  const b=document.getElementById('forgot-send'); if(b.disabled)return; b.disabled=true;
+  try{await fetch('/api/auth/forgot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account:document.getElementById('forgot-account').value})});
+  document.getElementById('err').textContent=t('auth.forgot_sent');document.getElementById('forgot-step2').style.display='';document.getElementById('forgot-code').focus();
+  }catch(e){document.getElementById('err').textContent=t('auth.network_err');}
+  setTimeout(()=>{b.disabled=false;},60000);
+};
+document.getElementById('forgot-reset').onclick=async()=>{
+  const b=document.getElementById('forgot-reset'); if(b.disabled)return; b.disabled=true;
+  try{const r=await fetch('/api/auth/forgot/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account:document.getElementById('forgot-account').value,code:document.getElementById('forgot-code').value,new_password:document.getElementById('forgot-pwd').value})});
+  const j=await r.json();
+  if(j.ok){document.getElementById('forgot-panel').style.display='none';document.getElementById('err').textContent=t('auth.forgot_done');}
+  else document.getElementById('err').textContent=j.error||t('auth.signin_fail');
+  }catch(e){document.getElementById('err').textContent=t('auth.network_err');}
+  b.disabled=false;
+};
+fetch('/api/auth/forgot/status').then(r=>r.json()).then(j=>{if(j.enabled)document.getElementById('forgot-row').style.display='';}).catch(()=>{});
 fetch('/api/auth/sso/status').then(r=>r.json()).then(j=>{if(j.oidc_enabled)document.getElementById('sso-row').style.display='';}).catch(()=>{});
 </script>"#,
     )
@@ -2718,7 +2748,7 @@ var qrcode = function() {
 <button type="button" data-s="logs" class="nav-subitem" title="日志管理" data-i18n-title="nav.logs"><span class="nav-label" data-i18n="nav.logs">日志管理</span></button>
 </div>
 </nav>
-<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.11</span></div>
+<div class="sb-foot"><span data-i18n="about.title">关于项目</span> · <a href="https://github.com/wirh/vantdesk" target="_blank" rel="noopener">GitHub</a> · <span class="mono">v1.0.12</span></div>
 <button type="button" class="sb-collapse" id="sb-collapse" aria-label="收起侧边栏" aria-expanded="true">«</button>
 </aside>
 <div class="main">
@@ -2794,7 +2824,8 @@ var qrcode = function() {
 <div class="err" id="email-err"></div><div class="ok" id="email-ok"></div>
 <div id="email-form" style="display:none">
 <div class="field-row set-row"><label for="email-input" data-i18n="usr.email">邮箱</label><input class="mono" id="email-input" type="email" autocomplete="email" placeholder="name@example.com" style="width:min(320px,100%)"></div>
-<div><button id="email-submit" data-i18n="dev.save">保存</button> <button class="ghost" id="email-cancel" data-i18n="app.cancel">取消</button></div></div></div>
+<div id="email-code-row" style="display:none"><div class="field-row set-row"><label for="email-code" data-i18n="profile.email_code">邮箱验证码</label><input class="mono" id="email-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="width:120px"></div></div>
+<div><button id="email-submit" data-i18n="dev.save">保存</button> <button id="email-verify" style="display:none" data-i18n="profile.email_verify">验证并保存</button> <button class="ghost" id="email-cancel" data-i18n="app.cancel">取消</button></div></div></div>
 <div class="card" id="pwd-card">
 <div class="mfa-row"><span id="pwd-status" data-i18n="pwd.title">修改密码</span><button type="button" class="linkbtn" id="pwd-toggle" aria-expanded="false" data-i18n="pwd.open">修改</button></div>
 <div class="err" id="pwd-err"></div><div class="ok" id="pwd-ok"></div>
@@ -3909,7 +3940,7 @@ function renderWhoAvatar(){
   const pr=$('profile-role'); if(pr)pr.textContent=ME.is_admin?t('usr.admin'):t('usr.regular');
   const un=$('um-name'); if(un)un.textContent=ME.username;
   const us=$('um-sub'); if(us)us.textContent=ME.is_admin?t('usr.admin'):t('usr.regular');
-  const pe=$('profile-email'); if(pe)pe.textContent=ME.email||t('profile.email_none');
+  const pe=$('profile-email'); if(pe)pe.textContent=ME.email?(ME.email+' · '+t(ME.email_verified?'profile.email_verified':'profile.email_unverified')):t('profile.email_none');
 }
 $('email-toggle').onclick=()=>{
   const f=$('email-form'); const open=f.style.display==='none';
@@ -3923,7 +3954,16 @@ $('email-submit').onclick=async()=>{
   $('email-err').textContent=''; $('email-ok').textContent='';
   try{
     const j=await api('/api/me/email',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email-input').value.trim()})});
-    if(j.ok){ ME.email=j.email; renderWhoAvatar(); $('email-ok').textContent=t('profile.email_ok'); $('email-cancel').onclick(); }
+    if(j.ok&&j.pending){ $('email-code-row').style.display=''; $('email-verify').style.display=''; $('email-ok').textContent=t('profile.email_sent'); $('email-code').focus(); }
+    else if(j.ok){ ME.email=j.email; ME.email_verified=!!j.email_verified; renderWhoAvatar(); $('email-ok').textContent=t('profile.email_ok'); $('email-cancel').onclick(); }
+    else $('email-err').textContent=j.error||t('app.failed');
+  }catch(e){ if(e.message!=='unauth')$('email-err').textContent=t('app.network_err'); }
+};
+$('email-verify').onclick=async()=>{
+  $('email-err').textContent='';
+  try{
+    const j=await api('/api/me/email/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('email-code').value.trim()})});
+    if(j.ok){ ME.email=j.email; ME.email_verified=true; renderWhoAvatar(); $('email-code-row').style.display='none'; $('email-verify').style.display='none'; $('email-ok').textContent=t('profile.email_verify_ok'); $('email-cancel').onclick(); }
     else $('email-err').textContent=j.error||t('app.failed');
   }catch(e){ if(e.message!=='unauth')$('email-err').textContent=t('app.network_err'); }
 };
@@ -4416,7 +4456,7 @@ async function loadUsers(){
   if(!j.ok){ loadFail($('user-list'),'loadUsers',j.error); return; }
   USERS=j.users;
   $('user-list').innerHTML=totalLine(j.users.length)+tableOpen(t('usr.title'),[t('usr.username'),t('usr.email'),t('usr.role'),t('usr.source'),t('usr.status'),t('usr.created'),t('usr.actions')],980,'','<colgroup><col style="width:16%"><col style="width:20%"><col style="width:8%"><col style="width:8%"><col style="width:8%"><col style="width:16%"><col style="width:24%"></colgroup>')+
-    j.users.map((u,i)=>`<tr><td class="trunc" title="${esc(u.username)}">${avatarHtml(u.avatar,26)} ${esc(u.username)}</td><td class="trunc" title="${esc(u.email||'')}">${esc(u.email||'-')}</td><td><span class="badge">${u.is_admin?t('usr.admin'):t('usr.regular')}</span></td><td><span class="badge">${t('usr.src_'+(u.source||'local'))}</span></td><td>${u.disabled?'<span class="pill off">'+t('usr.disabled')+'</span>':'<span class="pill on">'+t('usr.active')+'</span>'}</td><td class="trunc" title="${esc(fmtTime(u.created_at))}">${fmtTime(u.created_at)}</td>
+    j.users.map((u,i)=>`<tr><td class="trunc" title="${esc(u.username)}">${avatarHtml(u.avatar,26)} ${esc(u.username)}</td><td class="trunc" title="${esc(u.email||'')}">${u.email?esc(u.email)+' <span class="badge">'+t(u.email_verified?'profile.email_verified':'profile.email_unverified')+'</span>':'-'}</td><td><span class="badge">${u.is_admin?t('usr.admin'):t('usr.regular')}</span></td><td><span class="badge">${t('usr.src_'+(u.source||'local'))}</span></td><td>${u.disabled?'<span class="pill off">'+t('usr.disabled')+'</span>':'<span class="pill on">'+t('usr.active')+'</span>'}</td><td class="trunc" title="${esc(fmtTime(u.created_at))}">${fmtTime(u.created_at)}</td>
     <td><button class="linkbtn" onclick="uact(USERS[${i}].username,'${u.disabled?'enable':'disable'}')">${u.disabled?t('usr.enable'):t('usr.disable')}</button>
     <button class="linkbtn" onclick="uact(USERS[${i}].username,'${u.is_admin?'unadmin':'admin'}')">${u.is_admin?t('usr.unadmin'):t('usr.make_admin')}</button>
     <button class="linkbtn" onclick="upwd(USERS[${i}].username)">${t('usr.reset_pwd')}</button>

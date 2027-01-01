@@ -92,7 +92,7 @@ pub struct TplJob {
 /// NOTE: this deliberately does NOT live in version.rs — build.rs
 /// regenerates that file on every build (see hbb_common::gen_version)
 /// and would wipe a hand-written constant.
-const PRO_VERSION: &str = "1.0.11";
+const PRO_VERSION: &str = "1.0.12";
 
 /// Full installed version: the release tag's complete number (e.g.
 /// "1.0.0", or "1.0.1-preview" for a preview) when baked in at
@@ -714,6 +714,21 @@ fn smtp_semaphore() -> &'static tokio::sync::Semaphore {
 /// the email alert channel and the console test send; password
 /// recovery (v1.0.12) will reuse it with its own recipients.
 async fn smtp_send(cfg: &NotifyCfg, title: &str, body: &str) -> Result<String, String> {
+    smtp_send_to(cfg, &parse_recipients(&cfg.email_recipients), title, body).await
+}
+
+/// SMTP transport usable for account mail (verification / recovery):
+/// host + valid sender; alert recipients are not required.
+fn smtp_ready(cfg: &NotifyCfg) -> bool {
+    !cfg.smtp_host.trim().is_empty() && valid_email(sender_addr(&cfg.smtp_from))
+}
+
+async fn smtp_send_to(
+    cfg: &NotifyCfg,
+    recipients: &[String],
+    title: &str,
+    body: &str,
+) -> Result<String, String> {
     use lettre::transport::smtp::authentication::Credentials;
     use lettre::transport::smtp::client::{Tls, TlsParameters};
     use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -721,7 +736,6 @@ async fn smtp_send(cfg: &NotifyCfg, title: &str, body: &str) -> Result<String, S
     if host.is_empty() {
         return Err("SMTP 主机未配置".to_string());
     }
-    let recipients = parse_recipients(&cfg.email_recipients);
     if recipients.is_empty() {
         return Err("收件人未配置".to_string());
     }
@@ -731,7 +745,7 @@ async fn smtp_send(cfg: &NotifyCfg, title: &str, body: &str) -> Result<String, S
         .parse()
         .map_err(|e| format!("发件人无效: {e}"))?;
     let mut builder = Message::builder().from(from).subject(title);
-    for r in &recipients {
+    for r in recipients {
         let mbox: lettre::message::Mailbox =
             r.parse().map_err(|e| format!("收件人 {r} 无效: {e}"))?;
         builder = builder.to(mbox);
@@ -767,6 +781,190 @@ async fn smtp_send(cfg: &NotifyCfg, title: &str, body: &str) -> Result<String, S
         .await
         .map(|r| format!("SMTP {}", r.code()))
         .map_err(|e| e.to_string())
+}
+
+// ---------------- email verification + password recovery (v1.0.12) ----------------
+// 6-digit codes, 10-minute TTL, hashed at rest, one live code per
+// (username, purpose) — a new code voids the old, 5 wrong tries void
+// it too. Sending is rate-limited per account / IP / globally so the
+// unauthenticated recovery entry cannot bomb a mailbox or burn the
+// SMTP quota. Recovery only trusts a verified mailbox on a local,
+// enabled account; every other case gets the same reply.
+
+const EMAIL_CODE_TTL: i64 = 600;
+const EMAIL_CODE_MAX_ATTEMPTS: i64 = 5;
+
+fn new_email_code() -> String {
+    let b = sodiumoxide::randombytes::randombytes(4);
+    let n = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) % 1_000_000;
+    format!("{n:06}")
+}
+
+async fn email_code_hash(pool: &crate::db::DbPool, username: &str, purpose: &str, email: &str, code: &str) -> String {
+    let key = secret_key(pool, "vantdesk/email-code/v1").await;
+    let key_hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+    sha256_hex(format!("{key_hex}:{username}:{purpose}:{}:{code}", email.to_lowercase()).as_bytes())
+}
+
+async fn email_send_count(pool: &crate::db::DbPool, cond: &str, bind: &str, since: i64) -> i64 {
+    let sql = format!("select count(*) as c from email_send_log where {cond} and ts>?");
+    crate::db::query(&sql)
+        .bind(bind)
+        .bind(since)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.try_get::<i64, _>("c").ok())
+        .unwrap_or(0)
+}
+
+/// Generate, store and mail a code. Err is a user-facing reason for
+/// the authenticated verify flow; the recovery flow swallows it.
+async fn send_email_code(
+    st: &ApiState,
+    username: &str,
+    email: &str,
+    purpose: &str,
+    ip: &str,
+) -> Result<(), String> {
+    let cfg = load_notify_cfg(&st.pool).await;
+    if !smtp_ready(&cfg) {
+        return Err("邮件服务未配置".to_string());
+    }
+    let t = now();
+    // Anti-bombing: 60 s between sends per account, 5/hour per
+    // account, 10/hour per IP, 200/day globally.
+    if email_send_count(&st.pool, "username=?", username, t - 60).await > 0 {
+        return Err("发送过于频繁，请稍后再试".to_string());
+    }
+    if email_send_count(&st.pool, "username=?", username, t - 3600).await >= 5
+        || email_send_count(&st.pool, "ip=?", ip, t - 3600).await >= 10
+    {
+        return Err("发送过于频繁，请稍后再试".to_string());
+    }
+    let day = crate::db::query("select count(*) as c from email_send_log where ts>?")
+        .bind(t - 86_400)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.try_get::<i64, _>("c").ok())
+        .unwrap_or(0);
+    if day >= 200 {
+        return Err("发送过于频繁，请稍后再试".to_string());
+    }
+    let code = new_email_code();
+    let hash = email_code_hash(&st.pool, username, purpose, email, &code).await;
+    crate::db::query(
+        "insert into email_codes(username, purpose, email, code_hash, expires_at, attempts, created_at) values(?, ?, ?, ?, ?, 0, ?) on conflict(username, purpose) do update set email=excluded.email, code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0, created_at=excluded.created_at",
+    )
+    .bind(username)
+    .bind(purpose)
+    .bind(email)
+    .bind(&hash)
+    .bind(t + EMAIL_CODE_TTL)
+    .bind(t)
+    .execute(&st.pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    let _ = crate::db::query(
+        "insert into email_send_log(username, ip, purpose, ts) values(?, ?, ?, ?)",
+    )
+    .bind(username)
+    .bind(ip)
+    .bind(purpose)
+    .bind(t)
+    .execute(&st.pool)
+    .await;
+    let (title, body) = if purpose == "reset" {
+        (
+            "VantDesk 找回密码验证码 / Password reset code",
+            format!(
+                "账号 {username} 的找回密码验证码：{code}，10 分钟内有效。\n非本人操作请忽略此邮件。\n\nPassword reset code for account {username}: {code}. Valid for 10 minutes.\nIf you did not request this, ignore this email."
+            ),
+        )
+    } else {
+        (
+            "VantDesk 邮箱验证码 / Email verification code",
+            format!(
+                "账号 {username} 的邮箱验证码：{code}，10 分钟内有效。\n非本人操作请忽略此邮件。\n\nEmail verification code for account {username}: {code}. Valid for 10 minutes.\nIf you did not request this, ignore this email."
+            ),
+        )
+    };
+    if let Err(e) = smtp_send_to(&cfg, &[email.to_string()], title, &body).await {
+        // Do not leave a live code nobody received.
+        let _ = crate::db::query("delete from email_codes where username=? and purpose=?")
+            .bind(username)
+            .bind(purpose)
+            .execute(&st.pool)
+            .await;
+        return Err(format!("验证码发送失败：{e}"));
+    }
+    Ok(())
+}
+
+/// Check a code; on success consumes it and returns the mailbox it
+/// was issued for. Every failure is the same generic error.
+async fn verify_email_code(
+    st: &ApiState,
+    username: &str,
+    purpose: &str,
+    code: &str,
+) -> Result<String, String> {
+    let generic = || "验证码不正确或已过期".to_string();
+    let row = crate::db::query(
+        "select email, code_hash, expires_at, attempts from email_codes where username=? and purpose=?",
+    )
+    .bind(username)
+    .bind(purpose)
+    .fetch_optional(&st.pool)
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(generic)?;
+    let email: String = row.try_get("email").unwrap_or_default();
+    let stored: String = row.try_get("code_hash").unwrap_or_default();
+    let expires: i64 = row.try_get("expires_at").unwrap_or(0);
+    let attempts: i64 = row.try_get("attempts").unwrap_or(0);
+    if expires < now() || attempts >= EMAIL_CODE_MAX_ATTEMPTS {
+        let _ = crate::db::query("delete from email_codes where username=? and purpose=?")
+            .bind(username)
+            .bind(purpose)
+            .execute(&st.pool)
+            .await;
+        return Err(generic());
+    }
+    let hash = email_code_hash(&st.pool, username, purpose, &email, code.trim()).await;
+    // Constant-time compare over the fixed-length hex digests.
+    let mut diff = (hash.len() ^ stored.len()) as u8;
+    for (a, b) in hash.bytes().zip(stored.bytes()) {
+        diff |= a ^ b;
+    }
+    if diff != 0 {
+        if attempts + 1 >= EMAIL_CODE_MAX_ATTEMPTS {
+            let _ = crate::db::query("delete from email_codes where username=? and purpose=?")
+                .bind(username)
+                .bind(purpose)
+                .execute(&st.pool)
+                .await;
+        } else {
+            let _ = crate::db::query(
+                "update email_codes set attempts=attempts+1 where username=? and purpose=?",
+            )
+            .bind(username)
+            .bind(purpose)
+            .execute(&st.pool)
+            .await;
+        }
+        return Err(generic());
+    }
+    let _ = crate::db::query("delete from email_codes where username=? and purpose=?")
+        .bind(username)
+        .bind(purpose)
+        .execute(&st.pool)
+        .await;
+    Ok(email)
 }
 
 fn hmac_sha256_b64(key: &[u8], msg: &[u8]) -> String {
@@ -1460,6 +1658,23 @@ async fn init_db(path: &str) -> Result<crate::db::DbPool, String> {
     // Same duplicate-column tolerance as the migrations above; the
     // PG rewrite adds IF NOT EXISTS (see db::rewrite_pg).
     for s in ["alter table users add column email text not null default ''"] {
+        if let Err(e) = crate::db::query(s).execute(&pool).await {
+            let msg = e.to_string();
+            if !crate::db::is_duplicate_column(&msg) {
+                return Err(msg);
+            }
+        }
+    }
+    // v1.0.12: email verification + password recovery. Existing
+    // bound mailboxes start unverified (email_verified=0) and must
+    // confirm ownership before recovery will use them. Codes are
+    // stored hashed, one live code per (username, purpose);
+    // email_send_log backs the anti-bombing rate limits.
+    for s in [
+        "alter table users add column email_verified integer not null default 0",
+        "create table if not exists email_codes(username text not null, purpose text not null, email text not null, code_hash text not null, expires_at integer not null, attempts integer not null default 0, created_at integer not null, primary key(username, purpose))",
+        "create table if not exists email_send_log(id integer primary key autoincrement, username text not null, ip text not null default '', purpose text not null, ts integer not null)",
+    ] {
         if let Err(e) = crate::db::query(s).execute(&pool).await {
             let msg = e.to_string();
             if !crate::db::is_duplicate_column(&msg) {
@@ -4327,18 +4542,31 @@ async fn me(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap) -> Resp
     match resolve_user(&st, &headers).await {
         Some(u) => {
             let avatar = stored_avatar(&st, &u.username).await;
+            let email_verified = crate::db::query("select email_verified from users where username=?")
+                .bind(&u.username)
+                .fetch_optional(&st.pool)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|r| r.try_get::<i64, _>("email_verified").ok())
+                .unwrap_or(0)
+                != 0;
             jresp(
                 StatusCode::OK,
-                json!({ "ok": true, "username": u.username, "is_admin": u.is_admin, "email": u.email, "avatar": avatar, "mfa_enabled": mfa_row(&st, &u.username).await.enabled, "mfa_required": mfa_required(&st).await }),
+                json!({ "ok": true, "username": u.username, "is_admin": u.is_admin, "email": u.email, "email_verified": email_verified, "avatar": avatar, "mfa_enabled": mfa_row(&st, &u.username).await.enabled, "mfa_required": mfa_required(&st).await }),
             )
         }
         None => err_resp(StatusCode::UNAUTHORIZED, "未登录"),
     }
 }
 
-/// Bind or change the caller's own mailbox (empty clears it).
-/// Format-checked here; ownership proof arrives with the recovery
-/// flow in a later version.
+/// Bind or change the caller's own mailbox (v1.0.12: ownership is
+/// proven before it takes effect). Empty clears immediately; the
+/// already-verified same address is a no-op; anything else mails a
+/// verification code and only `me_email_verify` writes users.email.
+/// A stock unverified binding (v1.0.11) re-sending to itself is the
+///re-verification path. Without SMTP configured a new binding cannot be
+/// verified, so it is refused rather than stored unverified.
 async fn me_email(
     Extension(st): Extension<Arc<ApiState>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -4354,18 +4582,227 @@ async fn me_email(
     if !email.is_empty() && !valid_email(&email) {
         return err_resp(StatusCode::BAD_REQUEST, "邮箱格式不正确");
     }
-    match crate::db::query("update users set email=? where username=?")
-        .bind(&email)
+    let ip = addr.ip().to_string();
+    if email.is_empty() {
+        let _ = crate::db::query("delete from email_codes where username=? and purpose='verify'")
+            .bind(&u.username)
+            .execute(&st.pool)
+            .await;
+        return match crate::db::query("update users set email='', email_verified=0 where username=?")
+            .bind(&u.username)
+            .execute(&st.pool)
+            .await
+        {
+            Ok(_) => {
+                log_op(&st, &u.username, &ip, "email_update", "").await;
+                jresp(StatusCode::OK, json!({ "ok": true, "email": "", "email_verified": false }))
+            }
+            Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        };
+    }
+    let verified = crate::db::query("select email_verified from users where username=?")
         .bind(&u.username)
+        .fetch_optional(&st.pool)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.try_get::<i64, _>("email_verified").ok())
+        .unwrap_or(0)
+        != 0;
+    if verified && u.email.eq_ignore_ascii_case(&email) {
+        return jresp(
+            StatusCode::OK,
+            json!({ "ok": true, "email": u.email, "email_verified": true }),
+        );
+    }
+    match send_email_code(&st, &u.username, &email, "verify", &ip).await {
+        Ok(()) => jresp(
+            StatusCode::OK,
+            json!({ "ok": true, "pending": true, "email": email }),
+        ),
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+/// Confirm the pending mailbox with its code; only now does the
+/// binding take effect (and become usable for password recovery).
+async fn me_email_verify(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let u = match resolve_user(&st, &headers).await {
+        Some(u) => u,
+        None => return unauthorized(),
+    };
+    let v = parse_body(&body);
+    let code = sfield(&v, "code");
+    match verify_email_code(&st, &u.username, "verify", &code).await {
+        Ok(email) => {
+            if let Err(e) =
+                crate::db::query("update users set email=?, email_verified=1 where username=?")
+                    .bind(&email)
+                    .bind(&u.username)
+                    .execute(&st.pool)
+                    .await
+            {
+                return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+            log_op(&st, &u.username, &addr.ip().to_string(), "email_update", &email).await;
+            jresp(
+                StatusCode::OK,
+                json!({ "ok": true, "email": email, "email_verified": true }),
+            )
+        }
+        Err(e) => err_resp(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+/// The account a recovery request may act on: local source, enabled,
+/// verified mailbox. `account` is a username or the bound mailbox
+/// (mailbox must match exactly one such account).
+async fn recovery_account(st: &ApiState, account: &str) -> Option<(String, String)> {
+    let account = account.trim();
+    if account.is_empty() {
+        return None;
+    }
+    let rows = crate::db::query(
+        "select username, email from users where disabled=0 and source='local' and email_verified=1 and email!='' and (username=? or lower(email)=lower(?))",
+    )
+    .bind(account)
+    .bind(account)
+    .fetch_all(&st.pool)
+    .await
+    .ok()?;
+    // A username hit wins; a mailbox shared by several accounts is
+    // ambiguous and recovers none of them.
+    let mut found: Option<(String, String)> = None;
+    for r in &rows {
+        let username: String = r.try_get("username").unwrap_or_default();
+        let email: String = r.try_get("email").unwrap_or_default();
+        if username == account {
+            return Some((username, email));
+        }
+        if found.is_some() {
+            return None;
+        }
+        found = Some((username, email));
+    }
+    found
+}
+
+async fn forgot_status(Extension(st): Extension<Arc<ApiState>>) -> Response {
+    let cfg = load_notify_cfg(&st.pool).await;
+    jresp(StatusCode::OK, json!({ "ok": true, "enabled": smtp_ready(&cfg) }))
+}
+
+/// Request a recovery code. The reply never reveals whether the
+/// account exists, has a verified mailbox, or hit a rate limit;
+/// sending is detached so SMTP latency cannot reveal it either.
+async fn forgot_request(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    body: String,
+) -> Response {
+    let v = parse_body(&body);
+    let account = sfield(&v, "account");
+    let ip = addr.ip().to_string();
+    let st2 = st.clone();
+    tokio::spawn(async move {
+        if let Some((username, email)) = recovery_account(&st2, &account).await {
+            if let Err(e) = send_email_code(&st2, &username, &email, "reset", &ip).await {
+                auth_log("pwd-reset-code", "web", &username, &ip, &format!("send_failed={}", log_safe(&e)));
+            } else {
+                auth_log("pwd-reset-code", "web", &username, &ip, "sent");
+            }
+        }
+    });
+    jresp(
+        StatusCode::OK,
+        json!({ "ok": true, "message": "如账号存在且已绑定邮箱，验证码已发送" }),
+    )
+}
+
+/// Reset the password with a recovery code: revoke every web
+/// session and client token, audit, notify. MFA stays as-is.
+async fn forgot_reset(
+    Extension(st): Extension<Arc<ApiState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    body: String,
+) -> Response {
+    let v = parse_body(&body);
+    let account = sfield(&v, "account");
+    let code = sfield(&v, "code");
+    let new_password = sfield(&v, "new_password");
+    if new_password.len() < 6 {
+        return err_resp(StatusCode::BAD_REQUEST, "密码至少 6 位");
+    }
+    let ip = addr.ip().to_string();
+    let (username, email) = match recovery_account(&st, &account).await {
+        Some(x) => x,
+        None => return err_resp(StatusCode::BAD_REQUEST, "验证码不正确或已过期"),
+    };
+    if let Err(e) = verify_email_code(&st, &username, "reset", &code).await {
+        auth_log("pwd-reset-fail", "web", &username, &ip, "reason=bad-code");
+        return err_resp(StatusCode::BAD_REQUEST, &e);
+    }
+    let hash = match bcrypt::hash(&new_password, 10) {
+        Ok(h) => h,
+        Err(e) => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    if let Err(e) = crate::db::query("update users set password_hash=? where username=?")
+        .bind(&hash)
+        .bind(&username)
         .execute(&st.pool)
         .await
     {
-        Ok(_) => {
-            log_op(&st, &u.username, &addr.ip().to_string(), "email_update", &email).await;
-            jresp(StatusCode::OK, json!({ "ok": true, "email": email }))
-        }
-        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        return err_resp(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
+    let web = crate::db::query("delete from web_sessions where username=?")
+        .bind(&username)
+        .execute(&st.pool)
+        .await
+        .map(|r| r.rows_affected())
+        .unwrap_or(0);
+    let client = crate::db::query("delete from client_tokens where username=?")
+        .bind(&username)
+        .execute(&st.pool)
+        .await
+        .map(|r| r.rows_affected())
+        .unwrap_or(0);
+    guard_success(&st, &username);
+    auth_log(
+        "password-reset",
+        "web",
+        &username,
+        &ip,
+        &format!("web_sessions_revoked={web} client_tokens_revoked={client}"),
+    );
+    log_op(&st, &username, &ip, "password_reset", "").await;
+    notify_event(
+        st.pool.clone(),
+        "login",
+        "VantDesk 密码已重置".into(),
+        format!("账号：{username}\n来源 IP：{ip}\n方式：邮箱验证码找回"),
+    );
+    // Notice to the verified mailbox itself, detached.
+    let pool = st.pool.clone();
+    tokio::spawn(async move {
+        let cfg = load_notify_cfg(&pool).await;
+        if smtp_ready(&cfg) {
+            let _ = smtp_send_to(
+                &cfg,
+                &[email],
+                "VantDesk 密码已重置 / Password reset",
+                &format!(
+                    "账号 {username} 的密码已通过邮箱验证码重置，全部登录会话已撤销。\n非本人操作请立即联系管理员。\n\nThe password for account {username} was reset with an email code; all sessions were revoked.\nIf this was not you, contact your administrator immediately."
+                ),
+            )
+            .await;
+        }
+    });
+    jresp(StatusCode::OK, json!({ "ok": true }))
 }
 
 /// Change the caller's own avatar: a preset id or an uploaded
@@ -4994,7 +5431,7 @@ async fn admin_users(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
         return forbidden();
     }
     let rows = crate::db::query(
-        "select username, is_admin, disabled, created_at, avatar, totp_enabled, source, email from users order by created_at",
+        "select username, is_admin, disabled, created_at, avatar, totp_enabled, source, email, email_verified from users order by created_at",
     )
     .fetch_all(&st.pool)
     .await;
@@ -5016,6 +5453,7 @@ async fn admin_users(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMap
             "mfa_enabled": r.try_get::<i64, _>("totp_enabled").unwrap_or(0) != 0,
             "source": r.try_get::<String, _>("source").unwrap_or_else(|_| "local".to_string()),
             "email": r.try_get::<String, _>("email").unwrap_or_default(),
+            "email_verified": r.try_get::<i64, _>("email_verified").unwrap_or(0) != 0,
         }));
     }
     jresp(StatusCode::OK, json!({ "ok": true, "users": users }))
@@ -13396,6 +13834,10 @@ fn build_router_part(state: Arc<ApiState>, part: RouterPart) -> Router {
             .route("/api/me", get(me))
             .route("/api/me/avatar", patch(me_avatar))
             .route("/api/me/email", patch(me_email))
+            .route("/api/me/email/verify", post(me_email_verify))
+            .route("/api/auth/forgot/status", get(forgot_status))
+            .route("/api/auth/forgot", post(forgot_request))
+            .route("/api/auth/forgot/reset", post(forgot_reset))
             .route("/api/me/mfa", get(me_mfa))
             .route("/api/me/mfa/setup", post(me_mfa_setup))
             .route("/api/me/mfa/enable", post(me_mfa_enable))
@@ -13951,6 +14393,20 @@ mod tests {
         assert!(email_configured(&cfg));
         cfg.smtp_from = "not-an-address".into();
         assert!(!email_configured(&cfg));
+        // Account mail needs host + sender only, no alert recipients.
+        cfg.smtp_from = "alerts@example.com".into();
+        cfg.email_recipients.clear();
+        assert!(smtp_ready(&cfg));
+        assert!(!email_configured(&cfg));
+    }
+
+    #[test]
+    fn email_code_format() {
+        for _ in 0..200 {
+            let c = new_email_code();
+            assert_eq!(c.len(), 6);
+            assert!(c.chars().all(|x| x.is_ascii_digit()));
+        }
     }
 
     #[test]
@@ -14601,7 +15057,7 @@ mod tests {
         assert_eq!(parse_pro_tag(""), None);
         assert_eq!(parse_pro_tag("v1.0.0 "), Some((1, 0, 0, 1)));
         assert_eq!(current_pro_num(), 1);
-        assert_eq!(current_pro_version(), (1, 0, 11, 1));
+        assert_eq!(current_pro_version(), (1, 0, 12, 1));
     }
 
     #[test]
