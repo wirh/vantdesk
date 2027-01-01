@@ -471,10 +471,10 @@ const I18N={zh:{
 'app.download':'下载','app.delete':'删除','app.cancel':'取消','app.close':'关闭','app.confirm':'请确认',
 'app.load_fail_refresh':'加载失败，请检查网络后刷新页面','app.who_admin':'（管理员）','app.total':'共 {t} 条',
 'auth.username':'用户名','auth.password':'密码','auth.password_min':'密码（至少 6 位）',
-'auth.captcha':'验证码','auth.cap_img_ph':'输入图片中的字符','auth.cap_text_ph':'输入计算结果',
-'auth.cap_refresh':'点击刷新验证码','auth.cap_aria':'刷新验证码','auth.cap_alt':'图片验证码','auth.cap_loading':'加载中…',
+'auth.captcha':'图形验证码','auth.cap_img_ph':'输入图片中的字符','auth.cap_text_ph':'输入计算结果',
+'auth.cap_refresh':'点击刷新图形验证码','auth.cap_aria':'刷新图形验证码','auth.cap_alt':'图形验证码','auth.cap_loading':'加载中…',
 'auth.cap_load_fail':'加载失败，请重试','auth.cap_to_text':'看不清？改用文字题',
-'auth.cap_to_img':'改用图片验证码','auth.signin':'登录','auth.signup':'注册',
+'auth.cap_to_img':'改用图形验证码','auth.signin':'登录','auth.signup':'注册',
 'auth.signin_fail':'登录失败','auth.signup_fail':'注册失败','auth.signup_title':'注册账号',
 'auth.no_account':'没有账号？','auth.first_admin':'（首个注册用户自动成为管理员）',
 'auth.has_account':'已有账号？','auth.network_err':'网络错误，请检查连接后重试',
@@ -492,17 +492,17 @@ const I18N={zh:{
 'pwd.old_ph':'当前使用的密码','pwd.new_ph':'请输入新密码','pwd.confirm_ph':'再次输入新密码',
 'pwd.submit':'确认修改','pwd.open':'修改','pwd.collapse':'收起','pwd.ok':'密码已修改。其他设备上的登录已失效，请用新密码重新登录。',
 'pwd.mismatch':'两次输入的新密码不一致','pwd.empty_old':'请输入旧密码','pwd.short':'新密码至少 6 位',
-'mfa.title':'多因素认证','mfa.on':'已开启','mfa.off':'未开启','mfa.enable':'开启','mfa.disable':'关闭',
-'mfa.scan':'用验证器 App 扫码，或手动输入密钥','mfa.secret':'密钥','mfa.code':'验证码','mfa.code_ph':'6 位验证码或恢复码',
+'mfa.title':'双重验证','mfa.on':'已开启','mfa.off':'未开启','mfa.enable':'开启','mfa.disable':'关闭',
+'mfa.scan':'用验证器 App 扫码，或手动输入密钥','mfa.secret':'密钥','mfa.code':'双重验证动态码','mfa.code_ph':'6 位动态码或恢复码',
 'mfa.verify_enable':'验证并开启','mfa.recovery':'恢复码','mfa.recovery_warn':'恢复码只显示一次，请妥善保存。每个恢复码只能用一次。',
-'mfa.download':'下载恢复码','mfa.saved_close':'我已经保存并下载恢复码','mfa.regen':'重新生成恢复码','mfa.left':'剩余恢复码','mfa.required':'管理员已强制开启 MFA，请先绑定验证器。',
-'mfa.bind':'绑定验证器','mfa.manage':'管理','mfa.collapse':'收起','mfa.set_required':'强制开启 MFA（所有用户须绑定验证器）','mfa.reset':'重置 MFA','mfa.reset_confirm':'重置 {n} 的 MFA？该用户需重新绑定。',
+'mfa.download':'下载恢复码','mfa.saved_close':'我已经保存并下载恢复码','mfa.regen':'重新生成恢复码','mfa.left':'剩余恢复码','mfa.required':'管理员已强制开启双重验证，请先绑定验证器。',
+'mfa.bind':'绑定验证器','mfa.manage':'管理','mfa.collapse':'收起','mfa.set_required':'强制开启双重验证（所有用户须绑定验证器）','mfa.reset':'重置双重验证','mfa.reset_confirm':'重置 {n} 的双重验证？该用户需重新绑定。',
 'link.title':'链路诊断','link.relays':'中继节点 {o}/{t} 在线','link.no_relay':'未注册中继节点，连接走本机中继或直连。',
 'link.hbbr_down':'{n} 个在线节点的中继进程未运行，检查节点状态。','link.rotation':'轮询列表 {n} 条',
 'link.rotation_empty':'轮询列表为空，中继分配走默认地址。','link.devices':'设备 {o}/{t} 在线',
 'link.relayed':'{n} 台设备最近经中继连接，其余为直连或未连接。','link.all_relayed':'多数设备经中继连接，检查打洞与端口转发可降低延迟。','link.k_relays':'中继节点','link.k_rotation':'轮询列表','link.k_devices':'设备在线','link.k_relayed':'经中继连接','link.k_warn':'注意','link.online_n':'在线 {o} / {t}','link.entries':'{n} 条','link.devices_n':'{n} 台',
 'relay.ai_prompt':'复制 AI 部署提示词','relay.ai_text':'帮我在这台机器上部署 RustDesk 中继节点：1) 下载并解压中继节点包（含 relay-agent 与 hbbr）；2) 在解压目录执行：{cmd}；3) 确认防火墙放行 TCP 21117 与 21119；4) 注册成功后告诉我节点名称，我在控制台把它加入轮询。注册链接只能用一次，不要转发。',
-'log.act.mfa_enable':'开启 MFA','log.act.mfa_disable':'关闭 MFA','log.act.mfa_recovery':'重新生成恢复码','log.act.mfa_reset':'重置 MFA',
+'log.act.mfa_enable':'开启双重验证','log.act.mfa_disable':'关闭双重验证','log.act.mfa_recovery':'重新生成恢复码','log.act.mfa_reset':'重置双重验证',
 'nav.overview':'概览','nav.devices':'设备列表','nav.audit':'审计记录','nav.users':'用户列表','nav.tokens':'API key',
 'nav.genclient':'生成客户端','nav.settings':'服务器配置','nav.profile':'个人配置',
 'nav.collapse':'收起侧边栏',
@@ -510,7 +510,7 @@ const I18N={zh:{
 'nav.relays':'中继节点','nav.logs':'日志管理',
 'nav.groups':'设备分组','nav.cfg-basic':'基本配置','nav.cfg-db':'数据库配置','nav.cfg-security':'安全配置','nav.cfg-push':'消息推送','nav.cfg-sso':'单点登录(SSO)','nav.cfg-ldap':'企业LDAP/AD配置','nav.cfg-email':'邮件配置',
 'nav.usermgmt':'用户管理','nav.ugroups':'用户组','nav.perms':'权限管理','nav.devmgmt':'设备管理','nav.auditmgmt':'审计管理',
-'ntf.not_enabled':'消息推送未启用','mail.alert':'邮件告警','mail.recipients':'收件人（多个逗号或换行分隔）','mail.host':'SMTP 主机','mail.port':'SMTP 端口','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'无（明文）','mail.username':'SMTP 账号','mail.password':'SMTP 密码','mail.from':'发件人','mail.clear_password':'清除已保存密码','mail.clear_confirm':'确定清除已保存的 SMTP 密码吗？保存配置后生效。','mail.enc_none_confirm':'加密方式为「无」时，SMTP 账号密码将明文传输。确定使用吗？','mail.test_ok':'测试邮件已发送','mail.test_fail':'测试邮件失败：','usr.email':'邮箱','profile.email':'绑定邮箱','profile.email_none':'未绑定','profile.email_ok':'邮箱已保存','profile.email_verified':'已验证','profile.email_unverified':'未验证','profile.email_sent':'验证码已发送到该邮箱','profile.email_code':'邮箱验证码','profile.email_verify':'验证并保存','profile.email_verify_ok':'邮箱已验证','auth.forgot':'忘记密码','auth.forgot_account':'用户名或已绑定邮箱','auth.forgot_send':'发送验证码','auth.forgot_sent':'如账号存在且已绑定邮箱，验证码已发送','auth.forgot_code':'邮箱验证码','auth.forgot_reset':'重置密码','auth.forgot_done':'密码已重置，请用新密码登录','auth.back_login':'返回登录','log.act.password_reset':'找回密码','log.act.email_update':'修改邮箱','set.console_ip':'控制台 IP','set.console_port':'控制台端口','set.console_all':'0.0.0.0（所有网卡）','set.console_local':'127.0.0.1（仅本机）','set.console_restart':'控制台地址已保存，重启服务端后生效：','set.console_arg':'控制台地址由启动参数 --console-listen 指定，界面只读','set.confirm_on':'确定开启「{n}」吗？','set.confirm_off':'确定关闭「{n}」吗？','set.confirm_enable':'确认开启','set.confirm_disable':'确认关闭','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
+'ntf.not_enabled':'消息推送未启用','mail.alert':'邮件告警','mail.recipients':'收件人（多个逗号或换行分隔）','mail.host':'SMTP 主机','mail.port':'SMTP 端口','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'无（明文）','mail.username':'SMTP 账号','mail.password':'SMTP 密码','mail.from':'发件人','mail.clear_password':'清除已保存密码','mail.clear_confirm':'确定清除已保存的 SMTP 密码吗？保存配置后生效。','mail.enc_none_confirm':'加密方式为「无」时，SMTP 账号密码将明文传输。确定使用吗？','mail.test_ok':'测试邮件已发送','mail.test_fail':'测试邮件失败：','usr.email':'邮箱','profile.email':'绑定邮箱','profile.email_none':'未绑定','profile.email_ok':'邮箱已保存','profile.email_verified':'已验证','profile.email_unverified':'未验证','profile.email_sent':'邮箱验证码已发送到该邮箱','profile.email_code':'邮箱验证码','profile.email_verify':'验证并保存','profile.email_verify_ok':'邮箱已验证','auth.forgot':'忘记密码','auth.forgot_account':'用户名或已绑定邮箱','auth.forgot_send':'发送邮箱验证码','auth.forgot_sent':'如账号存在且已绑定邮箱，邮箱验证码已发送','auth.forgot_code':'邮箱验证码','auth.forgot_reset':'重置密码','auth.forgot_done':'密码已重置，请用新密码登录','auth.back_login':'返回登录','log.act.password_reset':'找回密码','log.act.email_update':'修改邮箱','set.console_ip':'控制台 IP','set.console_port':'控制台端口','set.console_all':'0.0.0.0（所有网卡）','set.console_local':'127.0.0.1（仅本机）','set.console_restart':'控制台地址已保存，重启服务端后生效：','set.console_arg':'控制台地址由启动参数 --console-listen 指定，界面只读','set.confirm_on':'确定开启「{n}」吗？','set.confirm_off':'确定关闭「{n}」吗？','set.confirm_enable':'确认开启','set.confirm_disable':'确认关闭','ntf.app_serverchan':'Server酱','ntf.app_dingtalk':'钉钉','ntf.app_feishu':'飞书','ntf.app_wecom_bot':'企业微信群机器人','ntf.app_wecom_app':'企业微信自建应用','ntf.app_mp':'微信公众号模板消息',
 'grp.title':'设备分组','grp.strict':'严格模式（所有设备仅归属人、管理员与被授权者可连接）',
 'grp.dg_title':'设备组','grp.ug_title':'用户组','grp.grant_title':'权限管理',
 'grp.name':'名称','grp.note':'备注','grp.devices':'设备数','grp.grants':'授权数','grp.members':'成员',
@@ -704,10 +704,10 @@ const I18N={zh:{
 'app.copy_failed':'Copy failed','app.download':'Download','app.delete':'Delete','app.cancel':'Cancel','app.close':'Close','app.confirm':'Confirm','app.load_fail_refresh':'Failed to load. Check your network and refresh the page.',
 'app.who_admin':' (admin)','app.total':'{t} total',
 'auth.username':'Username','auth.password':'Password','auth.password_min':'Password (at least 6 characters)',
-'auth.captcha':'Captcha','auth.cap_img_ph':'Enter the characters in the image',
-'auth.cap_text_ph':'Enter the calculation result','auth.cap_refresh':'Click to refresh the captcha','auth.cap_aria':'Refresh captcha',
-'auth.cap_alt':'Image captcha','auth.cap_loading':'Loading…','auth.cap_load_fail':'Failed to load, please retry',
-'auth.cap_to_text':'Cannot read it? Switch to a text question','auth.cap_to_img':'Switch back to image captcha',
+'auth.captcha':'Graphic captcha','auth.cap_img_ph':'Enter the characters in the image',
+'auth.cap_text_ph':'Enter the calculation result','auth.cap_refresh':'Click to refresh the graphic captcha','auth.cap_aria':'Refresh graphic captcha',
+'auth.cap_alt':'Graphic captcha','auth.cap_loading':'Loading…','auth.cap_load_fail':'Failed to load, please retry',
+'auth.cap_to_text':'Cannot read it? Switch to a text question','auth.cap_to_img':'Switch back to graphic captcha',
 'auth.signin':'Sign in','auth.signup':'Register','auth.signin_fail':'Sign-in failed',
 'auth.signup_fail':'Registration failed','auth.signup_title':'Create Account',
 'auth.no_account':'No account? ','auth.first_admin':' (the first registered user becomes admin)',
@@ -727,16 +727,16 @@ const I18N={zh:{
 'pwd.submit':'Confirm change','pwd.open':'Change','pwd.collapse':'Collapse','pwd.ok':'Password changed. Other devices have been signed out; sign in again with the new password.',
 'pwd.mismatch':'The new passwords do not match','pwd.empty_old':'Enter the current password','pwd.short':'The new password must be at least 6 characters',
 'mfa.title':'Two-factor authentication','mfa.on':'On','mfa.off':'Off','mfa.enable':'Enable','mfa.disable':'Disable',
-'mfa.scan':'Scan with an authenticator app, or enter the secret manually','mfa.secret':'Secret','mfa.code':'Code','mfa.code_ph':'6-digit code or recovery code',
+'mfa.scan':'Scan with an authenticator app, or enter the secret manually','mfa.secret':'Secret','mfa.code':'Two-factor code','mfa.code_ph':'6-digit two-factor code or recovery code',
 'mfa.verify_enable':'Verify and enable','mfa.recovery':'Recovery codes','mfa.recovery_warn':'Recovery codes are shown only once. Save them somewhere safe. Each code works once.',
-'mfa.download':'Download recovery codes','mfa.saved_close':'I have saved and downloaded the recovery codes','mfa.regen':'Regenerate recovery codes','mfa.left':'Recovery codes left','mfa.required':'The admin requires MFA. Bind an authenticator first.',
-'mfa.bind':'Bind authenticator','mfa.manage':'Manage','mfa.collapse':'Collapse','mfa.set_required':'Require MFA (all users must bind an authenticator)','mfa.reset':'Reset MFA','mfa.reset_confirm':'Reset MFA for {n}? They will need to bind again.',
+'mfa.download':'Download recovery codes','mfa.saved_close':'I have saved and downloaded the recovery codes','mfa.regen':'Regenerate recovery codes','mfa.left':'Recovery codes left','mfa.required':'The admin requires two-factor authentication. Bind an authenticator first.',
+'mfa.bind':'Bind authenticator','mfa.manage':'Manage','mfa.collapse':'Collapse','mfa.set_required':'Require two-factor authentication (all users must bind an authenticator)','mfa.reset':'Reset two-factor authentication','mfa.reset_confirm':'Reset two-factor authentication for {n}? They will need to bind again.',
 'link.title':'Link Check','link.relays':'Relay nodes {o}/{t} online','link.no_relay':'No relay nodes registered; sessions use the local relay or direct connections.',
 'link.hbbr_down':'The relay process is not running on {n} online node(s); check node status.','link.rotation':'{n} rotation entries',
 'link.rotation_empty':'Rotation list is empty; relay assignment uses the default address.','link.devices':'Devices {o}/{t} online',
 'link.relayed':'{n} device(s) last connected via relay; the rest are direct or idle.','link.all_relayed':'Most devices connect via relay; check hole punching and port forwarding to cut latency.','link.k_relays':'Relay nodes','link.k_rotation':'Rotation list','link.k_devices':'Devices online','link.k_relayed':'Via relay','link.k_warn':'Note','link.online_n':'{o} / {t} online','link.entries':'{n} entries','link.devices_n':'{n} device(s)',
 'relay.ai_prompt':'Copy AI deployment prompt','relay.ai_text':'Help me deploy a RustDesk relay node on this machine: 1) download and extract the relay node package (relay-agent and hbbr); 2) in the extracted directory run: {cmd}; 3) make sure the firewall allows TCP 21117 and 21119; 4) after registration, tell me the node name so I can add it to the rotation in the console. The registration link works once; do not forward it.',
-'log.act.mfa_enable':'Enable MFA','log.act.mfa_disable':'Disable MFA','log.act.mfa_recovery':'Regenerate recovery codes','log.act.mfa_reset':'Reset MFA',
+'log.act.mfa_enable':'Enable two-factor authentication','log.act.mfa_disable':'Disable two-factor authentication','log.act.mfa_recovery':'Regenerate recovery codes','log.act.mfa_reset':'Reset two-factor authentication',
 'nav.overview':'Overview','nav.devices':'Device List','nav.audit':'Audit Records','nav.users':'User List','nav.tokens':'API keys',
 'nav.genclient':'Generate Client','nav.settings':'Server Configuration','nav.profile':'Profile',
 'nav.collapse':'Collapse sidebar',
@@ -744,7 +744,7 @@ const I18N={zh:{
 'nav.relays':'Relay Nodes','nav.logs':'Log Management',
 'nav.groups':'Device Groups','nav.cfg-basic':'Basic Configuration','nav.cfg-db':'Database Configuration','nav.cfg-security':'Security Configuration','nav.cfg-push':'Notifications','nav.cfg-sso':'Single Sign-On (SSO)','nav.cfg-ldap':'Enterprise LDAP/AD','nav.cfg-email':'Email Configuration',
 'nav.usermgmt':'User Management','nav.ugroups':'User Groups','nav.perms':'Permissions','nav.devmgmt':'Device Management','nav.auditmgmt':'Audit Management',
-'ntf.not_enabled':'Notifications are not enabled','mail.alert':'Email alerts','mail.recipients':'Recipients (comma or newline separated)','mail.host':'SMTP host','mail.port':'SMTP port','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'None (plain)','mail.username':'SMTP username','mail.password':'SMTP password','mail.from':'Sender','mail.clear_password':'Clear saved password','mail.clear_confirm':'Clear the saved SMTP password? It takes effect when you save.','mail.enc_none_confirm':'With encryption set to None, the SMTP username and password are sent in plain text. Continue?','mail.test_ok':'Test email sent','mail.test_fail':'Test email failed: ','usr.email':'Email','profile.email':'Email','profile.email_none':'Not set','profile.email_ok':'Email saved','profile.email_verified':'Verified','profile.email_unverified':'Unverified','profile.email_sent':'Verification code sent to that mailbox','profile.email_code':'Email code','profile.email_verify':'Verify and save','profile.email_verify_ok':'Email verified','auth.forgot':'Forgot password','auth.forgot_account':'Username or bound email','auth.forgot_send':'Send code','auth.forgot_sent':'If the account exists and has a bound email, a code has been sent','auth.forgot_code':'Email code','auth.forgot_reset':'Reset password','auth.forgot_done':'Password reset; sign in with the new password','auth.back_login':'Back to sign in','log.act.password_reset':'Password recovery','log.act.email_update':'Update email','set.console_ip':'Console IP','set.console_port':'Console port','set.console_all':'0.0.0.0 (all interfaces)','set.console_local':'127.0.0.1 (this machine only)','set.console_restart':'Console address saved; restart the server to apply: ','set.console_arg':'Console address is set by the --console-listen startup argument (read-only here)','set.confirm_on':'Enable "{n}"?','set.confirm_off':'Disable "{n}"?','set.confirm_enable':'Enable','set.confirm_disable':'Disable','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
+'ntf.not_enabled':'Notifications are not enabled','mail.alert':'Email alerts','mail.recipients':'Recipients (comma or newline separated)','mail.host':'SMTP host','mail.port':'SMTP port','mail.enc_ssl':'SSL/TLS','mail.enc_starttls':'STARTTLS','mail.enc_none':'None (plain)','mail.username':'SMTP username','mail.password':'SMTP password','mail.from':'Sender','mail.clear_password':'Clear saved password','mail.clear_confirm':'Clear the saved SMTP password? It takes effect when you save.','mail.enc_none_confirm':'With encryption set to None, the SMTP username and password are sent in plain text. Continue?','mail.test_ok':'Test email sent','mail.test_fail':'Test email failed: ','usr.email':'Email','profile.email':'Email','profile.email_none':'Not set','profile.email_ok':'Email saved','profile.email_verified':'Verified','profile.email_unverified':'Unverified','profile.email_sent':'Email verification code sent to that mailbox','profile.email_code':'Email code','profile.email_verify':'Verify and save','profile.email_verify_ok':'Email verified','auth.forgot':'Forgot password','auth.forgot_account':'Username or bound email','auth.forgot_send':'Send email code','auth.forgot_sent':'If the account exists and has a bound email, an email code has been sent','auth.forgot_code':'Email code','auth.forgot_reset':'Reset password','auth.forgot_done':'Password reset; sign in with the new password','auth.back_login':'Back to sign in','log.act.password_reset':'Password recovery','log.act.email_update':'Update email','set.console_ip':'Console IP','set.console_port':'Console port','set.console_all':'0.0.0.0 (all interfaces)','set.console_local':'127.0.0.1 (this machine only)','set.console_restart':'Console address saved; restart the server to apply: ','set.console_arg':'Console address is set by the --console-listen startup argument (read-only here)','set.confirm_on':'Enable "{n}"?','set.confirm_off':'Disable "{n}"?','set.confirm_enable':'Enable','set.confirm_disable':'Disable','ntf.app_serverchan':'ServerChan','ntf.app_dingtalk':'DingTalk','ntf.app_feishu':'Feishu','ntf.app_wecom_bot':'WeCom Group Bot','ntf.app_wecom_app':'WeCom App','ntf.app_mp':'WeChat Official Account',
 'grp.title':'Device Groups','grp.strict':'Strict mode (only owners, admins and granted users may connect)',
 'grp.dg_title':'Device Groups','grp.ug_title':'User Groups','grp.grant_title':'Permissions',
 'grp.name':'Name','grp.note':'Note','grp.devices':'Devices','grp.grants':'Grants','grp.members':'Members',
@@ -961,16 +961,16 @@ pub fn login_page() -> String {
 <div class="err" id="err"></div>
 <label class="req" data-i18n="auth.username">用户名</label><input id="u" autocomplete="username" required>
 <label class="req" data-i18n="auth.password">密码</label><input id="p" type="password" autocomplete="current-password" required>
-<label class="req" data-i18n="auth.captcha">验证码</label><div class="cap"><input id="c" autocomplete="off" required placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="capbtn" class="capbtn" title="点击刷新验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新验证码" data-i18n-aria="auth.cap_aria"><img id="cap" src="/api/captcha" alt="图片验证码" data-i18n-alt="auth.cap_alt"></button><span id="capq" class="capq" style="display:none"></span></div>
+<label class="req" data-i18n="auth.captcha">图形验证码</label><div class="cap"><input id="c" autocomplete="off" required placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="capbtn" class="capbtn" title="点击刷新图形验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新图形验证码" data-i18n-aria="auth.cap_aria"><img id="cap" src="/api/captcha" alt="图形验证码" data-i18n-alt="auth.cap_alt"></button><span id="capq" class="capq" style="display:none"></span></div>
 <p class="muted"><button type="button" id="capmode" class="linkbtn">看不清？改用文字题</button></p>
-<div id="mfa-step" style="display:none"><label data-i18n="mfa.code">验证码</label><input id="mfa-code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位验证码或恢复码" data-i18n-ph="mfa.code_ph"></div>
+<div id="mfa-step" style="display:none"><label data-i18n="mfa.code">双重验证动态码</label><input id="mfa-code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位动态码或恢复码" data-i18n-ph="mfa.code_ph"></div>
 <button id="btn" style="width:100%" data-i18n="auth.signin">登录</button>
 <p id="sso-row" style="display:none"><a href="/sso/login?kind=web"><button type="button" class="ghost" style="width:100%" data-i18n="auth.sso_btn">使用 SSO 登录</button></a></p>
 <p class="muted" id="forgot-row" style="display:none"><button type="button" id="forgot-open" class="linkbtn" data-i18n="auth.forgot">忘记密码</button></p>
 <div id="forgot-panel" style="display:none">
 <label class="req" data-i18n="auth.forgot_account">用户名或已绑定邮箱</label><input id="forgot-account" autocomplete="username">
-<label class="req" data-i18n="auth.captcha">验证码</label><div class="cap"><input id="forgot-captcha" autocomplete="off" placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="forgot-capbtn" class="capbtn" title="点击刷新验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新验证码" data-i18n-aria="auth.cap_aria"><img id="forgot-cap" alt="图片验证码" data-i18n-alt="auth.cap_alt"></button></div>
-<button type="button" id="forgot-send" class="ghost" style="width:100%" data-i18n="auth.forgot_send">发送验证码</button>
+<label class="req" data-i18n="auth.captcha">图形验证码</label><div class="cap"><input id="forgot-captcha" autocomplete="off" placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="forgot-capbtn" class="capbtn" title="点击刷新图形验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新图形验证码" data-i18n-aria="auth.cap_aria"><img id="forgot-cap" alt="图形验证码" data-i18n-alt="auth.cap_alt"></button></div>
+<button type="button" id="forgot-send" class="ghost" style="width:100%" data-i18n="auth.forgot_send">发送邮箱验证码</button>
 <div id="forgot-step2" style="display:none">
 <label class="req" data-i18n="auth.forgot_code">邮箱验证码</label><input id="forgot-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
 <label class="req" data-i18n="auth.password_min">密码（至少 6 位）</label><input id="forgot-pwd" type="password" autocomplete="new-password" minlength="6">
@@ -998,13 +998,13 @@ document.getElementById('btn').onclick=async()=>{
     if(mfaPending){
       const r=await fetch('/api/auth/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pending:mfaPending,code:document.getElementById('mfa-code').value})});
       const j=await r.json();
-      if(j.ok){location.href='/console';}else{document.getElementById('err').textContent=j.error||t('auth.signin_fail');btn.disabled=false;}
+      if(j.ok){location.href='/console';}else{document.getElementById('err').textContent=j.error||t('auth.signin_fail');document.getElementById('mfa-code').value='';document.getElementById('mfa-code').focus();btn.disabled=false;}
       return;
     }
     const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u.value,password:p.value,captcha:c.value})});
     const j=await r.json();
     if(j.ok){location.href='/console';}
-    else if(j.mfa_required){mfaPending=j.pending;document.getElementById('mfa-step').style.display='';document.getElementById('err').textContent='';document.getElementById('mfa-code').focus();btn.disabled=false;}
+    else if(j.mfa_required){mfaPending=j.pending;document.getElementById('mfa-step').style.display='';document.getElementById('c').disabled=true;document.getElementById('capbtn').disabled=true;document.getElementById('err').textContent='';document.getElementById('mfa-code').focus();btn.disabled=false;}
     else{document.getElementById('err').textContent=j.error||t('auth.signin_fail');refreshCap();document.getElementById('c').value='';btn.disabled=false;}
   }catch(e){document.getElementById('err').textContent=t('auth.network_err');btn.disabled=false;}
 };
@@ -1048,7 +1048,7 @@ pub fn register_page() -> String {
 <div class="err" id="err"></div>
 <label class="req" data-i18n="auth.username">用户名</label><input id="u" autocomplete="username" required>
 <label class="req" data-i18n="auth.password_min">密码（至少 6 位）</label><input id="p" type="password" autocomplete="new-password" required minlength="6">
-<label class="req" data-i18n="auth.captcha">验证码</label><div class="cap"><input id="c" autocomplete="off" required placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="capbtn" class="capbtn" title="点击刷新验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新验证码" data-i18n-aria="auth.cap_aria"><img id="cap" src="/api/captcha" alt="图片验证码" data-i18n-alt="auth.cap_alt"></button><span id="capq" class="capq" style="display:none"></span></div>
+<label class="req" data-i18n="auth.captcha">图形验证码</label><div class="cap"><input id="c" autocomplete="off" required placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="capbtn" class="capbtn" title="点击刷新图形验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新图形验证码" data-i18n-aria="auth.cap_aria"><img id="cap" src="/api/captcha" alt="图形验证码" data-i18n-alt="auth.cap_alt"></button><span id="capq" class="capq" style="display:none"></span></div>
 <p class="muted"><button type="button" id="capmode" class="linkbtn">看不清？改用文字题</button></p>
 <button id="btn" style="width:100%" data-i18n="auth.signup">注册</button>
 <p class="muted"><span data-i18n="auth.has_account">已有账号？</span><a href="/console/login" data-i18n="auth.signin">登录</a></p>
@@ -1112,7 +1112,7 @@ pub fn oidc_login_page(code: &str, err: &str, device_id: &str) -> String {
 <input type="hidden" name="code" value="{code}">
 <label class="req" data-i18n="auth.username">用户名</label><input name="username" autocomplete="username" required>
 <label class="req" data-i18n="auth.password">密码</label><input name="password" type="password" autocomplete="current-password" required>
-<label class="req" data-i18n="auth.captcha">验证码</label><div class="cap"><input name="captcha" id="c" autocomplete="off" placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="capbtn" class="capbtn" title="点击刷新验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新验证码" data-i18n-aria="auth.cap_aria"><img id="cap" src="/api/captcha" alt="图片验证码" data-i18n-alt="auth.cap_alt"></button><span id="capq" class="capq" style="display:none"></span></div>
+<label class="req" data-i18n="auth.captcha">图形验证码</label><div class="cap"><input name="captcha" id="c" autocomplete="off" placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="capbtn" class="capbtn" title="点击刷新图形验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新图形验证码" data-i18n-aria="auth.cap_aria"><img id="cap" src="/api/captcha" alt="图形验证码" data-i18n-alt="auth.cap_alt"></button><span id="capq" class="capq" style="display:none"></span></div>
 <p class="muted"><button type="button" id="capmode" class="linkbtn">看不清？改用文字题</button></p>
 <button style="width:100%" data-i18n="auth.signin">登录</button>
 </form>
@@ -1156,7 +1156,7 @@ pub fn oidc_mfa_page_action(pending: &str, err: &str, action: &str) -> String {
 {err_html}
 <form method="post" action="{action}">
 <input type="hidden" name="pending" value="{pending}">
-<label class="req" data-i18n="mfa.code">验证码</label><input name="code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位验证码或恢复码" data-i18n-ph="mfa.code_ph" required autofocus>
+<label class="req" data-i18n="mfa.code">双重验证动态码</label><input name="code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位动态码或恢复码" data-i18n-ph="mfa.code_ph" required autofocus>
 <button style="width:100%" data-i18n="auth.signin">登录</button>
 </form>
 </div></div>
@@ -2847,11 +2847,11 @@ var qrcode = function() {
 <div id="mfa-setup" style="display:none"><p class="muted" data-i18n="mfa.scan">用验证器 App 扫码，或手动输入密钥</p>
 <div class="mfa-setup-grid"><canvas id="mfa-qr"></canvas>
 <div class="mfa-fields"><label data-i18n="mfa.secret">密钥</label><div class="dl"><input class="mono" readonly id="mfa-secret"><button class="ghost" id="mfa-copy" data-i18n="app.copy">复制</button></div>
-<label data-i18n="mfa.code">验证码</label><input id="mfa-enable-code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位验证码或恢复码" data-i18n-ph="mfa.code_ph">
+<label data-i18n="mfa.code">双重验证动态码</label><input id="mfa-enable-code" autocomplete="one-time-code" inputmode="numeric" placeholder="6 位动态码或恢复码" data-i18n-ph="mfa.code_ph">
 <div><button id="mfa-enable" data-i18n="mfa.verify_enable">验证并开启</button></div></div></div></div>
 <div id="mfa-manage" style="display:none">
 <label class="req" data-i18n="auth.password">密码</label><input id="mfa-pwd" type="password" autocomplete="current-password">
-<label data-i18n="mfa.code">验证码</label><input id="mfa-manage-code" autocomplete="one-time-code" placeholder="6 位验证码或恢复码" data-i18n-ph="mfa.code_ph">
+<label data-i18n="mfa.code">双重验证动态码</label><input id="mfa-manage-code" autocomplete="one-time-code" placeholder="6 位动态码或恢复码" data-i18n-ph="mfa.code_ph">
 <button id="mfa-regen" data-i18n="mfa.regen">重新生成恢复码</button> <button class="danger" id="mfa-disable" data-i18n="mfa.disable">关闭</button></div>
 <div id="mfa-recovery" style="display:none"><p class="err" data-i18n="mfa.recovery_warn">恢复码只显示一次，请妥善保存。每个恢复码只能用一次。</p>
 <pre id="mfa-codes" style="font-family:monospace;background:var(--inset);border:1px solid var(--border);border-radius:6px;padding:10px"></pre>
@@ -3022,7 +3022,7 @@ var qrcode = function() {
 <p class="muted" data-i18n="set.mustlogin_note">开启后未登录的客户端无法连接；纯 ID+Key 部署请勿开启。</p></div>
 <div class="set-item"><label class="switch-row"><input type="checkbox" id="set-trustproxy"> <span data-i18n="set.trust_proxy">信任反向代理转发头（按 X-Forwarded-For 取来源 IP）</span></label>
 <p class="muted" data-i18n="set.trust_proxy_note">仅在控制台经 WAF / 反向代理访问时开启；开启后控制台端口只允许反向代理连接，不要直接暴露。</p></div>
-<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-mfareq"> <span data-i18n="mfa.set_required">强制开启 MFA（所有用户须绑定验证器）</span></label></div>
+<div class="set-item"><label class="switch-row"><input type="checkbox" id="set-mfareq"> <span data-i18n="mfa.set_required">强制开启双重验证（所有用户须绑定验证器）</span></label></div>
 </div>
 <div class="card"><h2 data-i18n="set.ports_title">监听端口</h2>
 <p class="ports-badges" id="ports-line" data-i18n="set.ports_loading">读取中…</p></div>
@@ -3713,7 +3713,7 @@ $('mfa-regen').onclick=()=>mfaManage('/api/me/mfa/recovery');
 $('mfa-disable').onclick=()=>mfaManage('/api/me/mfa/disable');
 $('mfa-download').onclick=()=>{
   const acct=(ME&&ME.username?String(ME.username):'').replace(/[\r\n]+/g,' ');
-  const head='VantDesk 多因素认证（MFA）恢复码 / MFA recovery codes\n'
+  const head='VantDesk 双重验证恢复码 / Two-factor authentication recovery codes\n'
     +'账号 / Account: '+acct+'\n'
     +'用途：登录时无法使用验证器 App 时，用恢复码完成第二步验证。每个恢复码只能使用一次，请妥善保存，无需与他人分享。\n'
     +'Purpose: Use a recovery code for the second sign-in step when your authenticator app is unavailable. Each code works once. Keep them safe and do not share.\n\n';

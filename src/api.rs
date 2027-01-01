@@ -609,8 +609,8 @@ async fn load_notify_cfg(pool: &crate::db::DbPool) -> NotifyCfg {
         if enc.is_empty() {
             String::new()
         } else {
-            let key = secret_key(pool, "vantdesk/smtp/v1").await;
-            mfa_decrypt(&key, &enc)
+            decrypt_secret(pool, "vantdesk/smtp/v1", &enc)
+                .await
                 .and_then(|b| String::from_utf8(b).ok())
                 .unwrap_or_default()
         }
@@ -899,7 +899,7 @@ async fn send_email_code(
             .bind(purpose)
             .execute(&st.pool)
             .await;
-        return Err(format!("验证码发送失败：{e}"));
+        return Err(format!("邮箱验证码发送失败：{e}"));
     }
     Ok(())
 }
@@ -912,7 +912,7 @@ async fn verify_email_code(
     purpose: &str,
     code: &str,
 ) -> Result<String, String> {
-    let generic = || "验证码不正确或已过期".to_string();
+    let generic = || "邮箱验证码不正确或已过期".to_string();
     let row = crate::db::query(
         "select email, code_hash, expires_at, attempts from email_codes where username=? and purpose=?",
     )
@@ -2182,7 +2182,7 @@ async fn oidc_login_post(
             if mfa_required(&st).await {
                 return Html(api_pages::oidc_login_page(
                     &f.code,
-                    "管理员已强制开启 MFA，请先登录控制台绑定验证器",
+                    "管理员已强制开启双重验证，请先登录控制台绑定验证器",
                     &device_id,
                 ))
                 .into_response();
@@ -2298,7 +2298,7 @@ async fn password_login(
             if mfa_row(&st, &username).await.enabled {
                 auth_log("login-fail", "client", &username, &ip, "reason=mfa-oidc-only");
                 return client_err(
-                    "MFA is enabled for this account. Sign in with the OIDC option instead.",
+                    "Two-factor authentication is enabled for this account. Sign in with the OIDC option instead.",
                 );
             }
             guard_success(&st, &username);
@@ -3296,7 +3296,7 @@ async fn captcha_begin(st: &ApiState, answer: &str, purpose: &str) -> Result<Str
     if ins.is_err() {
         return Err(err_resp(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "验证码生成失败",
+            "图形验证码生成失败",
         ));
     }
     Ok(id)
@@ -3383,7 +3383,7 @@ async fn verify_captcha_for(
     purpose: &str,
 ) -> Result<(), String> {
     let id = cookie_val(headers, captcha_cookie(purpose))
-        .ok_or_else(|| "请先获取验证码".to_string())?;
+        .ok_or_else(|| "请先获取图形验证码".to_string())?;
     let row = crate::db::query(
         "select code_hash, expires_at, purpose from captcha_codes where id=?",
     )
@@ -3400,17 +3400,17 @@ async fn verify_captcha_for(
         .await;
     let row = match row {
         Some(r) => r,
-        None => return Err("验证码已过期，请点击图片刷新".to_string()),
+        None => return Err("图形验证码已过期，请点击图片刷新".to_string()),
     };
     let exp: i64 = row.try_get("expires_at").unwrap_or(0);
     if exp <= now() {
-        return Err("验证码已过期，请点击图片刷新".to_string());
+        return Err("图形验证码已过期，请点击图片刷新".to_string());
     }
     let want: String = row.try_get("code_hash").unwrap_or_default();
     let stored_purpose: String = row.try_get("purpose").unwrap_or_default();
     let code = code.trim();
     if stored_purpose != purpose || code.is_empty() || captcha_hash(purpose, code) != want {
-        return Err("验证码错误".to_string());
+        return Err("图形验证码错误".to_string());
     }
     Ok(())
 }
@@ -3459,14 +3459,17 @@ fn totp_code(secret: &[u8], step: i64) -> String {
     format!("{:06}", v % 1_000_000)
 }
 
-/// Matched time step for `code` within ±1 step, or None.
+/// Matched time step for `code` within ±2 steps, or None. The wider
+/// window tolerates a server clock drifting up to about a minute from
+/// the authenticator; anti-replay (last accepted step) still makes
+/// every code single-use.
 fn totp_match(secret: &[u8], code: &str, at: i64) -> Option<i64> {
     let code = code.trim();
     if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let step = at / 30;
-    for d in [-1i64, 0, 1] {
+    for d in [0i64, -1, 1, -2, 2] {
         if totp_code(secret, step + d) == code {
             return Some(step + d);
         }
@@ -3498,6 +3501,28 @@ async fn mfa_key(st: &ApiState) -> [u8; 32] {
     // Domain-separation string from before the VantDesk rename;
     // changing it would invalidate every bound MFA secret.
     secret_key(&st.pool, "rustdesk-server-pro/mfa/v1").await
+}
+
+/// Decrypt a stored secret, trying the fallback key material too.
+/// The API thread starts before the rendezvous key file is first
+/// generated, so a secret bound in that window was encrypted with
+/// the settings fallback key; once id_ed25519 exists the primary
+/// material changes and a single-key decrypt would fail forever
+/// (every dynamic code rejected). Trying both materials keeps
+/// those installs working.
+async fn decrypt_secret(pool: &crate::db::DbPool, domain: &str, enc: &str) -> Option<Vec<u8>> {
+    let key = secret_key(pool, domain).await;
+    if let Some(v) = mfa_decrypt(&key, enc) {
+        return Some(v);
+    }
+    let fallback = get_setting(pool, "mfa_key").await;
+    if fallback.is_empty() {
+        return None;
+    }
+    let mut data = domain.as_bytes().to_vec();
+    data.extend_from_slice(fallback.as_bytes());
+    let key = sodiumoxide::crypto::hash::sha256::hash(&data).0;
+    mfa_decrypt(&key, enc)
 }
 
 fn mfa_encrypt(key: &[u8; 32], plain: &[u8]) -> String {
@@ -3570,34 +3595,84 @@ fn recovery_norm(code: &str) -> String {
         .to_uppercase()
 }
 
+/// Why a dynamic-code check failed, so the log (and, where it helps
+/// the user, the message) can tell a wrong code from a replayed one
+/// and from a stored secret that no longer decrypts.
+#[derive(Clone, Copy, PartialEq)]
+enum MfaFail {
+    Code,
+    Replay,
+    Decrypt,
+}
+
+impl MfaFail {
+    fn reason(self) -> &'static str {
+        match self {
+            MfaFail::Code => "mfa-code",
+            MfaFail::Replay => "mfa-replay",
+            MfaFail::Decrypt => "mfa-decrypt",
+        }
+    }
+    fn message(self) -> &'static str {
+        match self {
+            MfaFail::Code => "双重验证动态码不正确，请确认验证器与服务器时间一致",
+            MfaFail::Replay => "双重验证动态码已使用，请等验证器刷新下一个",
+            MfaFail::Decrypt => "双重验证密钥无法解密（服务器密钥文件可能已更换），请用恢复码登录或联系管理员重置双重验证",
+        }
+    }
+}
+
 /// Verify a TOTP code (anti-replay via last used step) or a one-time
 /// recovery code. Consumes whichever matched.
-async fn mfa_verify(st: &ApiState, username: &str, code: &str) -> bool {
+async fn mfa_verify(st: &ApiState, username: &str, code: &str) -> Result<(), MfaFail> {
     let row = mfa_row(st, username).await;
     if !row.enabled {
-        return false;
+        return Err(MfaFail::Code);
     }
-    let key = mfa_key(st).await;
-    if let Some(secret) = mfa_decrypt(&key, &row.secret_enc) {
-        if let Some(step) = totp_match(&secret, code, now()) {
-            if step <= row.last_step {
-                return false;
+    match decrypt_secret(&st.pool, "rustdesk-server-pro/mfa/v1", &row.secret_enc).await {
+        Some(secret) => {
+            if let Some(step) = totp_match(&secret, code, now()) {
+                if step <= row.last_step {
+                    return Err(MfaFail::Replay);
+                }
+                let r = crate::db::query(
+                    "update users set totp_last_step=? where username=? and totp_last_step<?",
+                )
+                .bind(step)
+                .bind(username)
+                .bind(step)
+                .execute(&st.pool)
+                .await;
+                return if matches!(r, Ok(res) if res.rows_affected() > 0) {
+                    Ok(())
+                } else {
+                    Err(MfaFail::Replay)
+                };
             }
-            let r = crate::db::query(
-                "update users set totp_last_step=? where username=? and totp_last_step<?",
-            )
-            .bind(step)
-            .bind(username)
-            .bind(step)
-            .execute(&st.pool)
-            .await;
-            return matches!(r, Ok(res) if res.rows_affected() > 0);
+        }
+        None => {
+            // Stored secret undecryptable: a recovery code can still
+            // get the user in, so fall through to that check and only
+            // report Decrypt when it does not match either.
+            let norm = recovery_norm(code);
+            if norm.len() >= 8 && mfa_recovery_consume(st, username, &norm).await {
+                return Ok(());
+            }
+            return Err(MfaFail::Decrypt);
         }
     }
     let norm = recovery_norm(code);
     if norm.len() < 8 {
-        return false;
+        return Err(MfaFail::Code);
     }
+    if mfa_recovery_consume(st, username, &norm).await {
+        Ok(())
+    } else {
+        Err(MfaFail::Code)
+    }
+}
+
+async fn mfa_recovery_consume(st: &ApiState, username: &str, norm: &str) -> bool {
     let hash = sha256_hex(format!("{username}:{norm}").as_bytes());
     let r = crate::db::query(
         "update mfa_recovery set used_at=? where username=? and code_hash=? and used_at=0",
@@ -3723,7 +3798,7 @@ async fn me_mfa_setup(Extension(st): Extension<Arc<ApiState>>, headers: HeaderMa
         None => return unauthorized(),
     };
     if mfa_row(&st, &u.username).await.enabled {
-        return err_resp(StatusCode::BAD_REQUEST, "MFA 已开启");
+        return err_resp(StatusCode::BAD_REQUEST, "双重验证已开启");
     }
     let secret = sodiumoxide::randombytes::randombytes(20);
     let key = mfa_key(&st).await;
@@ -3763,8 +3838,7 @@ async fn me_mfa_enable(
     if row.enabled || row.pending_enc.is_empty() {
         return err_resp(StatusCode::BAD_REQUEST, "请先生成密钥");
     }
-    let key = mfa_key(&st).await;
-    let secret = match mfa_decrypt(&key, &row.pending_enc) {
+    let secret = match decrypt_secret(&st.pool, "rustdesk-server-pro/mfa/v1", &row.pending_enc).await {
         Some(s) => s,
         None => return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "密钥无效，请重新生成"),
     };
@@ -3772,7 +3846,7 @@ async fn me_mfa_enable(
         Some(s) => s,
         None => {
             guard_fail(&st, &u.username, &addr.ip().to_string(), "web").await;
-            return err_resp(StatusCode::BAD_REQUEST, "验证码不正确");
+            return err_resp(StatusCode::BAD_REQUEST, "双重验证动态码不正确");
         }
     };
     let _ = crate::db::query(
@@ -3800,9 +3874,9 @@ async fn mfa_prove(st: &ApiState, username: &str, v: &Value, ip: &str) -> Result
         }
         Err(e) => return Err(err_resp(StatusCode::FORBIDDEN, &e)),
     }
-    if !mfa_verify(st, username, &sfield(v, "code")).await {
+    if let Err(f) = mfa_verify(st, username, &sfield(v, "code")).await {
         guard_fail(st, username, ip, "web").await;
-        return Err(err_resp(StatusCode::BAD_REQUEST, "验证码不正确"));
+        return Err(err_resp(StatusCode::BAD_REQUEST, f.message()));
     }
     Ok(())
 }
@@ -3818,7 +3892,7 @@ async fn me_mfa_disable(
         None => return unauthorized(),
     };
     if mfa_required(&st).await {
-        return err_resp(StatusCode::FORBIDDEN, "管理员已强制开启 MFA，不能关闭");
+        return err_resp(StatusCode::FORBIDDEN, "管理员已强制开启双重验证，不能关闭");
     }
     let v = parse_body(&body);
     if let Err(r) = mfa_prove(&st, &u.username, &v, &addr.ip().to_string()).await {
@@ -3876,11 +3950,17 @@ async fn web_mfa_login(
         mfa_drop_pending(&st, &pending).await;
         return err_resp(StatusCode::FORBIDDEN, "账号已被禁用");
     }
-    if !mfa_verify(&st, &username, &code).await {
+    if let Err(f) = mfa_verify(&st, &username, &code).await {
         guard_fail(&st, &username, &ip, "web").await;
-        auth_log("login-fail", "web", &username, &ip, "reason=mfa");
+        auth_log(
+            "login-fail",
+            "web",
+            &username,
+            &ip,
+            &format!("reason={}", f.reason()),
+        );
         log_op(&st, &username, &ip, "login_fail", "web mfa").await;
-        return err_resp(StatusCode::UNAUTHORIZED, "验证码不正确");
+        return err_resp(StatusCode::UNAUTHORIZED, f.message());
     }
     mfa_drop_pending(&st, &pending).await;
     guard_success(&st, &username);
@@ -3924,11 +4004,17 @@ async fn oidc_mfa_post(
         return Html(api_pages::oidc_mfa_page(&f.pending, "登录尝试过于频繁，已临时锁定，请稍后再试"))
             .into_response();
     }
-    if !mfa_verify(&st, &username, &f.code).await {
+    if let Err(mf) = mfa_verify(&st, &username, &f.code).await {
         guard_fail(&st, &username, &ip, "oidc").await;
-        auth_log("login-fail", "oidc", &username, &ip, "reason=mfa");
+        auth_log(
+            "login-fail",
+            "oidc",
+            &username,
+            &ip,
+            &format!("reason={}", mf.reason()),
+        );
         log_op(&st, &username, &ip, "login_fail", "oidc mfa").await;
-        return Html(api_pages::oidc_mfa_page(&f.pending, "验证码不正确")).into_response();
+        return Html(api_pages::oidc_mfa_page(&f.pending, mf.message())).into_response();
     }
     mfa_drop_pending(&st, &f.pending).await;
     guard_success(&st, &username);
@@ -4394,10 +4480,17 @@ async fn sso_mfa_post(
         return Html(api_pages::oidc_mfa_page_action(&f.pending, "登录尝试过于频繁，已临时锁定，请稍后再试", "/sso/mfa"))
             .into_response();
     }
-    if !mfa_verify(&st, &username, &f.code).await {
+    if let Err(mf) = mfa_verify(&st, &username, &f.code).await {
         guard_fail(&st, &username, &ip, "sso").await;
-        auth_log("login-fail", "sso", &username, &ip, "reason=mfa");
-        return Html(api_pages::oidc_mfa_page_action(&f.pending, "验证码不正确", "/sso/mfa")).into_response();
+        auth_log(
+            "login-fail",
+            "sso",
+            &username,
+            &ip,
+            &format!("reason={}", mf.reason()),
+        );
+        return Html(api_pages::oidc_mfa_page_action(&f.pending, mf.message(), "/sso/mfa"))
+            .into_response();
     }
     mfa_drop_pending(&st, &f.pending).await;
     guard_success(&st, &username);
@@ -4769,7 +4862,7 @@ async fn forgot_request(
     });
     jresp(
         StatusCode::OK,
-        json!({ "ok": true, "message": "如账号存在且已绑定邮箱，验证码已发送" }),
+        json!({ "ok": true, "message": "如账号存在且已绑定邮箱，邮箱验证码已发送" }),
     )
 }
 
@@ -4790,7 +4883,7 @@ async fn forgot_reset(
     let ip = addr.ip().to_string();
     let (username, email) = match recovery_account(&st, &account).await {
         Some(x) => x,
-        None => return err_resp(StatusCode::BAD_REQUEST, "验证码不正确或已过期"),
+        None => return err_resp(StatusCode::BAD_REQUEST, "邮箱验证码不正确或已过期"),
     };
     if let Err(e) = verify_email_code(&st, &username, "reset", &code).await {
         auth_log("pwd-reset-fail", "web", &username, &ip, "reason=bad-code");
@@ -14594,6 +14687,9 @@ mod tests {
         assert_eq!(totp_match(secret, "755224", 45), Some(0));
         assert_eq!(totp_match(secret, "287082", 45), Some(1));
         assert_eq!(totp_match(secret, "755224", 300), None);
+        // ±2 steps: a server clock about a minute off still matches.
+        assert_eq!(totp_match(secret, "755224", 75), Some(0));
+        assert_eq!(totp_match(secret, "287082", 15), Some(1));
         assert_eq!(totp_match(secret, "12345", 45), None);
         assert_eq!(base32_encode(secret), "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
     }
