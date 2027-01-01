@@ -883,7 +883,7 @@ their email address in their profile; it takes effect only after a
 the address and its verification state in the user list. Addresses
 bound before this version start unverified; saving again in the
 profile starts verification. Once SMTP is configured, "Forgot
-password" appears on the console sign-in page: local accounts reset
+password" appears on the console sign-in page: the built-in graphic captcha (click the image to refresh) must be passed before a code is sent, and local accounts reset
 their password with a code sent to the verified mailbox (10-minute
 validity, void after 5 wrong tries, one send per account per 60
 seconds), and all web sessions and client tokens are revoked on

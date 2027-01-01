@@ -969,6 +969,7 @@ pub fn login_page() -> String {
 <p class="muted" id="forgot-row" style="display:none"><button type="button" id="forgot-open" class="linkbtn" data-i18n="auth.forgot">忘记密码</button></p>
 <div id="forgot-panel" style="display:none">
 <label class="req" data-i18n="auth.forgot_account">用户名或已绑定邮箱</label><input id="forgot-account" autocomplete="username">
+<label class="req" data-i18n="auth.captcha">验证码</label><div class="cap"><input id="forgot-captcha" autocomplete="off" placeholder="输入图片中的字符" data-i18n-ph="auth.cap_img_ph"><button type="button" id="forgot-capbtn" class="capbtn" title="点击刷新验证码" data-i18n-title="auth.cap_refresh" aria-label="刷新验证码" data-i18n-aria="auth.cap_aria"><img id="forgot-cap" alt="图片验证码" data-i18n-alt="auth.cap_alt"></button></div>
 <button type="button" id="forgot-send" class="ghost" style="width:100%" data-i18n="auth.forgot_send">发送验证码</button>
 <div id="forgot-step2" style="display:none">
 <label class="req" data-i18n="auth.forgot_code">邮箱验证码</label><input id="forgot-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
@@ -1012,14 +1013,18 @@ u.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 p.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 c.addEventListener('keydown',e=>{if(e.key==='Enter')btn.click();});
 applyI18n();syncCapMode();
-document.getElementById('forgot-open').onclick=()=>{document.getElementById('forgot-panel').style.display='';document.getElementById('forgot-account').value=u.value;document.getElementById('forgot-account').focus();};
+function refreshForgotCap(){document.getElementById('forgot-cap').src='/api/captcha?purpose=forgot&t='+Date.now();document.getElementById('forgot-captcha').value='';}
+document.getElementById('forgot-capbtn').onclick=refreshForgotCap;
+document.getElementById('forgot-open').onclick=()=>{document.getElementById('forgot-panel').style.display='';document.getElementById('forgot-account').value=u.value;refreshForgotCap();document.getElementById('forgot-account').focus();};
 document.getElementById('forgot-close').onclick=()=>{document.getElementById('forgot-panel').style.display='none';document.getElementById('err').textContent='';};
 document.getElementById('forgot-send').onclick=async()=>{
   const b=document.getElementById('forgot-send'); if(b.disabled)return; b.disabled=true;
-  try{await fetch('/api/auth/forgot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account:document.getElementById('forgot-account').value})});
-  document.getElementById('err').textContent=t('auth.forgot_sent');document.getElementById('forgot-step2').style.display='';document.getElementById('forgot-code').focus();
-  }catch(e){document.getElementById('err').textContent=t('auth.network_err');}
-  setTimeout(()=>{b.disabled=false;},60000);
+  try{const r=await fetch('/api/auth/forgot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account:document.getElementById('forgot-account').value,captcha:document.getElementById('forgot-captcha').value})});
+  const j=await r.json().catch(()=>({}));
+  refreshForgotCap();
+  if(j.ok){document.getElementById('err').textContent=t('auth.forgot_sent');document.getElementById('forgot-step2').style.display='';document.getElementById('forgot-code').focus();setTimeout(()=>{b.disabled=false;},60000);}
+  else{document.getElementById('err').textContent=j.error||t('auth.network_err');b.disabled=false;document.getElementById('forgot-captcha').focus();}
+  }catch(e){document.getElementById('err').textContent=t('auth.network_err');refreshForgotCap();b.disabled=false;}
 };
 document.getElementById('forgot-reset').onclick=async()=>{
   const b=document.getElementById('forgot-reset'); if(b.disabled)return; b.disabled=true;

@@ -1671,6 +1671,10 @@ async fn init_db(path: &str) -> Result<crate::db::DbPool, String> {
     // stored hashed, one live code per (username, purpose);
     // email_send_log backs the anti-bombing rate limits.
     for s in [
+        // v1.0.12: captcha challenges are scoped by purpose (login vs
+        // password recovery) so the two challenges on the sign-in page
+        // never overwrite or substitute for each other.
+        "alter table captcha_codes add column purpose text not null default 'login'",
         "alter table users add column email_verified integer not null default 0",
         "create table if not exists email_codes(username text not null, purpose text not null, email text not null, code_hash text not null, expires_at integer not null, attempts integer not null default 0, created_at integer not null, primary key(username, purpose))",
         "create table if not exists email_send_log(id integer primary key autoincrement, username text not null, ip text not null default '', purpose text not null, ts integer not null)",
@@ -3253,19 +3257,40 @@ fn captcha_svg(code: &str) -> String {
     s
 }
 
-async fn captcha_begin(st: &ApiState, answer: &str) -> Result<String, Response> {
+fn captcha_purpose(q: &HashMap<String, String>) -> &'static str {
+    if q.get("purpose").map(|s| s.as_str()) == Some("forgot") {
+        "forgot"
+    } else {
+        "login"
+    }
+}
+
+fn captcha_cookie(purpose: &str) -> &'static str {
+    if purpose == "forgot" {
+        "rdp_captcha_forgot"
+    } else {
+        "rdp_captcha"
+    }
+}
+
+fn captcha_hash(purpose: &str, answer: &str) -> String {
+    sha256_hex(format!("{purpose}:{}", answer.trim().to_uppercase()).as_bytes())
+}
+
+async fn captcha_begin(st: &ApiState, answer: &str, purpose: &str) -> Result<String, Response> {
     let _ = crate::db::query("delete from captcha_codes where expires_at<=?")
         .bind(now())
         .execute(&st.pool)
         .await;
     let id = rand_hex(16);
-    let hash = sha256_hex(answer.to_uppercase().as_bytes());
+    let hash = captcha_hash(purpose, answer);
     let ins = crate::db::query(
-        "insert into captcha_codes(id, code_hash, expires_at) values(?, ?, ?)",
+        "insert into captcha_codes(id, code_hash, expires_at, purpose) values(?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&hash)
     .bind(now() + CAPTCHA_TTL)
+    .bind(purpose)
     .execute(&st.pool)
     .await;
     if ins.is_err() {
@@ -3277,9 +3302,12 @@ async fn captcha_begin(st: &ApiState, answer: &str) -> Result<String, Response> 
     Ok(id)
 }
 
-fn captcha_headers(id: &str, content_type: &str) -> HeaderMap {
+fn captcha_headers(id: &str, content_type: &str, purpose: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
-    if let Ok(v) = format!("rdp_captcha={id}; Path=/; HttpOnly; Max-Age={CAPTCHA_TTL}; SameSite=Lax")
+    if let Ok(v) = format!(
+        "{}={id}; Path=/; HttpOnly; Max-Age={CAPTCHA_TTL}; SameSite=Lax",
+        captcha_cookie(purpose)
+    )
         .parse::<header::HeaderValue>()
     {
         headers.insert(header::SET_COOKIE, v);
@@ -3311,6 +3339,7 @@ async fn captcha_image(
     Extension(st): Extension<Arc<ApiState>>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
+    let purpose = captcha_purpose(&q);
     if q.get("mode").map(|s| s.as_str()) == Some("text") {
         // Accessible alternative to the image challenge: a plain-text
         // arithmetic question, stored and verified through the exact same
@@ -3318,11 +3347,11 @@ async fn captcha_image(
         // the image: screen readers, or the console viewed through a
         // heavily compressed remote-desktop session.
         let (question, answer) = captcha_question();
-        let id = match captcha_begin(&st, &answer).await {
+        let id = match captcha_begin(&st, &answer, purpose).await {
             Ok(id) => id,
             Err(r) => return r,
         };
-        let headers = captcha_headers(&id, "application/json");
+        let headers = captcha_headers(&id, "application/json", purpose);
         return (
             StatusCode::OK,
             headers,
@@ -3331,11 +3360,11 @@ async fn captcha_image(
             .into_response();
     }
     let code = captcha_code();
-    let id = match captcha_begin(&st, &code).await {
+    let id = match captcha_begin(&st, &code, purpose).await {
         Ok(id) => id,
         Err(r) => return r,
     };
-    let headers = captcha_headers(&id, "image/svg+xml");
+    let headers = captcha_headers(&id, "image/svg+xml", purpose);
     (StatusCode::OK, headers, captcha_svg(&code)).into_response()
 }
 
@@ -3344,9 +3373,20 @@ async fn verify_captcha(
     headers: &HeaderMap,
     code: &str,
 ) -> Result<(), String> {
-    let id = cookie_val(headers, "rdp_captcha")
+    verify_captcha_for(st, headers, code, "login").await
+}
+
+async fn verify_captcha_for(
+    st: &ApiState,
+    headers: &HeaderMap,
+    code: &str,
+    purpose: &str,
+) -> Result<(), String> {
+    let id = cookie_val(headers, captcha_cookie(purpose))
         .ok_or_else(|| "请先获取验证码".to_string())?;
-    let row = crate::db::query("select code_hash, expires_at from captcha_codes where id=?")
+    let row = crate::db::query(
+        "select code_hash, expires_at, purpose from captcha_codes where id=?",
+    )
         .bind(&id)
         .fetch_optional(&st.pool)
         .await
@@ -3367,8 +3407,9 @@ async fn verify_captcha(
         return Err("验证码已过期，请点击图片刷新".to_string());
     }
     let want: String = row.try_get("code_hash").unwrap_or_default();
+    let stored_purpose: String = row.try_get("purpose").unwrap_or_default();
     let code = code.trim();
-    if code.is_empty() || sha256_hex(code.to_uppercase().as_bytes()) != want {
+    if stored_purpose != purpose || code.is_empty() || captcha_hash(purpose, code) != want {
         return Err("验证码错误".to_string());
     }
     Ok(())
@@ -4703,9 +4744,17 @@ async fn forgot_status(Extension(st): Extension<Arc<ApiState>>) -> Response {
 async fn forgot_request(
     Extension(st): Extension<Arc<ApiState>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     body: String,
 ) -> Response {
     let v = parse_body(&body);
+    // Graphic captcha first: a wrong/missing/expired challenge sends
+    // no mail and the error says nothing about the account. The
+    // challenge is one-time and scoped to recovery, separate from
+    // the sign-in captcha on the same page.
+    if let Err(e) = verify_captcha_for(&st, &headers, &sfield(&v, "captcha"), "forgot").await {
+        return err_resp(StatusCode::BAD_REQUEST, &e);
+    }
     let account = sfield(&v, "account");
     let ip = addr.ip().to_string();
     let st2 = st.clone();
@@ -14398,6 +14447,24 @@ mod tests {
         cfg.email_recipients.clear();
         assert!(smtp_ready(&cfg));
         assert!(!email_configured(&cfg));
+    }
+
+    #[test]
+    fn captcha_purpose_scoping() {
+        // Same answer, different purpose: hashes and cookies differ,
+        // so a sign-in challenge cannot be spent on recovery.
+        assert_ne!(captcha_hash("login", "ABC23"), captcha_hash("forgot", "ABC23"));
+        assert_eq!(captcha_hash("forgot", " abc23 "), captcha_hash("forgot", "ABC23"));
+        assert_ne!(captcha_cookie("login"), captcha_cookie("forgot"));
+        let mut q = HashMap::new();
+        assert_eq!(captcha_purpose(&q), "login");
+        q.insert("purpose".to_string(), "forgot".to_string());
+        assert_eq!(captcha_purpose(&q), "forgot");
+        q.insert("purpose".to_string(), "bogus".to_string());
+        assert_eq!(captcha_purpose(&q), "login");
+        // SVG carries interference lines/dots and rotated glyphs.
+        let svg = captcha_svg("ABC23");
+        assert!(svg.contains("<line") && svg.contains("<circle") && svg.contains("rotate("));
     }
 
     #[test]
